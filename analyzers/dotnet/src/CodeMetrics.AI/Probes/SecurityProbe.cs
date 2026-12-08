@@ -131,7 +131,8 @@ public static class SecurityProbe
 
     private static bool IsSecretLiteral(string name, ExpressionSyntax? expression) =>
         ContainsSecretKeyword(name) && expression is LiteralExpressionSyntax literal &&
-        literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.ValueText.Length >= 16 &&
+        literal.IsKind(SyntaxKind.StringLiteralExpression) &&
+        literal.Token.ValueText.Length >= (name.Equals("Password", StringComparison.OrdinalIgnoreCase) ? 8 : 16) &&
         !ContainsSafePlaceholder(literal.Token.ValueText) &&
         !SecretIdentifierRecognition.IsIdentifier(name, literal.Token.ValueText);
 

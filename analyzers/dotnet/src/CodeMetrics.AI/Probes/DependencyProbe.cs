@@ -687,10 +687,13 @@ public static class DependencyProbe
             try
             {
                 var document = XDocument.Load(csproj);
-                if (!IsAspireAppHost(document))
+                var projectName = Path.GetFileNameWithoutExtension(csproj);
+                if (!IsAspireAppHost(document) &&
+                    !projectName.EndsWith(".AppHost", StringComparison.OrdinalIgnoreCase) &&
+                    !projectName.EndsWith(".ServiceDefaults", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                result.Add(Path.GetFileNameWithoutExtension(csproj));
+                result.Add(projectName);
                 var assemblyName = document.Descendants()
                     .FirstOrDefault(element => element.Name.LocalName == "AssemblyName")
                     ?.Value.Trim();

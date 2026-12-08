@@ -8,6 +8,15 @@ internal static class SecretIdentifierRecognition
 
     public static bool IsIdentifier(string name, string value)
     {
+        if (name.EndsWith("Name", StringComparison.OrdinalIgnoreCase) &&
+            !value.StartsWith("eyJ", StringComparison.Ordinal) &&
+            value.Split('.') is { Length: >= 2 } parts &&
+            parts.All(part => part.Length > 0 && part.All(char.IsLetter)))
+            return true;
+        if (name.EndsWith("Code", StringComparison.OrdinalIgnoreCase) &&
+            value.Split('-') is { Length: >= 2 } words &&
+            words.All(word => word.Length > 0 && word.All(c => c is >= 'A' and <= 'Z')))
+            return true;
         // Require a literal that spells the declaration's descriptive name. A suffix
         // alone never exempts random credentials, JWTs or connection-string payloads.
         if (value.Any(character => !char.IsLetter(character) && character is not ('.' or '-' or '_')))

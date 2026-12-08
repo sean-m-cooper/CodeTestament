@@ -7,6 +7,42 @@ namespace CodeMetrics.AI.Tests.Probes;
 
 public class SecurityProbeTests
 {
+    [Fact]
+    public void SecretLookupNamesAndAlertCodes_DoNotHideCredentialValues()
+    {
+        var result = Analyze($$"""
+            class C {
+                public const string SecretName = "JwtSettings.Settings";
+                public const string SugarSecretName = "ApiKeys.SugarRestApi";
+                public const string ApiKeySecretName = "ApiKeys.SugarDirectDataApi";
+                public const string OtherSecretName = "ApiKeys.CustomerPortalApi";
+                public const string LocalTokenAlertCode = "PORTAL-SUGAR-TOKEN-LOCAL";
+                public const string Password = "{{"hunter2-" + "Xk9!pQ"}}";
+                public const string TokenName = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
+                public const string ApiKeyName = "abcdef1234567890xyz";
+            }
+            """, importedVulnerabilities: 4);
+        var findings = result.Findings.Where(f => f.Category == "hardcodedSecret").ToArray();
+        findings.Should().HaveCount(3);
+        findings.Select(f => f.Message).Should().Contain(message => message.Contains("Password"));
+        findings.Select(f => f.Message).Should().Contain(message => message.Contains("TokenName"));
+        findings.Select(f => f.Message).Should().Contain(message => message.Contains("ApiKeyName"));
+    }
+
+    [Fact]
+    public void SecretLookupNames_LeaveImportedVulnerabilitiesAsSecurityInput()
+    {
+        var result = Analyze("""
+            class C {
+                const string SecretName = "JwtSettings.Settings";
+                const string ApiKeySecretName = "ApiKeys.SugarDirectDataApi";
+                const string LocalTokenAlertCode = "PORTAL-SUGAR-TOKEN-LOCAL";
+            }
+            """, importedVulnerabilities: 4);
+        result.Findings.Should().NotContain(f => f.Category == "hardcodedSecret");
+        result.Score.Should().Be(2);
+    }
+
     [Theory]
     [InlineData("abcdefghijklmno", 0)]
     [InlineData("abcdefghijklmnop", 2)]

@@ -10,6 +10,13 @@ The CMAI4001 secret heuristic excludes a private field constant or local constan
 
 ## Secret identifiers and reviewed false positives
 
+Ruleset `dotnet-2026-12-08-secret-lookup-aspire-scope` also treats a dotted,
+alphabetic literal assigned to a name ending in `Name`, and an uppercase hyphenated
+literal assigned to a name ending in `Code`, as descriptive identifiers. JWT-like
+values beginning with `eyJ` are not exempted by the dotted-name rule. An identifier
+alone cannot prove a value safe; other credential-shaped values remain candidates.
+The minimum literal length for the exact name `Password` is eight characters.
+
 Ruleset `dotnet-2026-11-11-secret-identifier-context` recognizes `RecordType` in the
 existing descriptive-identifier policy for CMAI4001. For example,
 `PaymentCardTokenRecordType = "paymentcardtoken"` identifies a record type.
@@ -49,6 +56,12 @@ All original package findings remain as project/TFM rows, preserving versions, a
 ## Project scope
 
 Dependency Management assesses all enabled projects, including tests and benchmarks. Development dependencies affect build, test and maintenance work, so their advisories retain the existing dependency score effect.
+
+Outdated observations for recognized Aspire AppHosts and projects named with the
+`.AppHost` or `.ServiceDefaults` suffix are excluded from the upgrade penalty and
+retained as informational evidence. Vulnerability and deprecation scoring is unchanged.
+Service defaults can be used by deployed services; this is a scoring boundary rather
+than proof of deployment scope.
 
 Security imports distinct vulnerable package/versions from `production` and `unknown` project scopes. It excludes observations confined to `test` or `benchmark` projects. A package appearing in both production and development is still a Security input. Direct and transitive observations of the same vulnerable version contribute once to the Security import count.
 
