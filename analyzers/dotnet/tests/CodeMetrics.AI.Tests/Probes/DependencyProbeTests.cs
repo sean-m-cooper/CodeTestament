@@ -6,6 +6,31 @@ namespace CodeMetrics.AI.Tests.Probes;
 
 public class DependencyProbeTests
 {
+    [Fact]
+    public void AspireServiceDefaultsOutdated_AreExcluded_ButApplicationPackagesRemainIncluded()
+    {
+        var dir = TempDir();
+        try
+        {
+            WriteCsproj(dir, "Shop.ServiceDefaults.csproj", SimpleCsproj());
+            WriteCsproj(dir, "Shop.Api.csproj", SimpleCsproj());
+            const string output = """
+                { "version": 1, "projects": [
+                  { "path": "Shop.ServiceDefaults.csproj", "frameworks": [{ "framework": "net10.0", "topLevelPackages": [
+                    { "id": "Aspire.Test", "resolvedVersion": "1.0.0", "latestVersion": "2.0.0" } ] }] },
+                  { "path": "Shop.Api.csproj", "frameworks": [{ "framework": "net10.0", "topLevelPackages": [
+                    { "id": "Aspire.Test", "resolvedVersion": "1.0.0", "latestVersion": "2.0.0" } ] }] }
+                ] }
+                """;
+            var result = DependencyProbe.AnalyzeOutput(EmptyVulnerableOutput, output, EmptyDeprecatedOutput, dir, false);
+            result.Basis.Should().Contain("outdated=1,").And.Contain("outdatedAspireExcluded=1,");
+            var findings = result.Findings.Where(f => f.Category == "outdatedDependency").ToArray();
+            findings.Single(f => f.Project == "Shop.ServiceDefaults.csproj").Observations["scoreDisposition"].Should().Be("excludedAspire");
+            findings.Single(f => f.Project == "Shop.Api.csproj").Observations["scoreDisposition"].Should().Be("included");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Theory]
     [InlineData("notAssessed", false, 1, 0, "included", "unknown")]
     [InlineData("missing", false, 0, 1, "unavailable", "unknown")]
