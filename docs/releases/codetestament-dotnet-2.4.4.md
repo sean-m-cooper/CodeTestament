@@ -16,3 +16,6 @@ with the same analyzer version for both revisions; historical evidence is unchan
 ```sh
 dotnet tool update --global CodeTestament.Scorecard --version 2.4.4
 ```
+
+CodeTestament plugin 0.4.1 selects 2.4.4 by default. Update the plugin and
+reload the host; exact repository pins must be updated separately.
