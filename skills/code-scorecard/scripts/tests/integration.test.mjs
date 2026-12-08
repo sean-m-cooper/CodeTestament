@@ -49,7 +49,7 @@ test('packaged analyzers satisfy the scorecard skill contract', { timeout: 300_0
     });
     let dotnet;
     await t.test('project entry points load references but score only the selected project and honor repository pins', () => {
-      write('.config/dotnet-tools.json', JSON.stringify({ version: 1, isRoot: true, tools: { 'codetestament.scorecard': { version: compatibility.analyzers.dotnet.preferredVersion, commands: ['codetestament-dotnet'] } } }));
+      write('.config/dotnet-tools.json', JSON.stringify({ version: 1, isRoot: true, tools: { 'codetestament.scorecard': { version: process.env.SCORECARD_TEST_DOTNET_VERSION ?? compatibility.analyzers.dotnet.preferredVersion, commands: ['codetestament-dotnet'] } } }));
       const restore = spawnSync('dotnet', ['restore', 'src/App/App.csproj', '--ignore-failed-sources'], { cwd: root, encoding: 'utf8', timeout: 90_000, windowsHide: true });
       assert.equal(restore.status, 0, restore.stdout + restore.stderr);
       dotnet = success('--entry-point', 'src/App/App.csproj', '--skip-dependency-probe');

@@ -29,7 +29,7 @@ test('legacy pins and CodeTestament packages integrate without sharing caches', 
   const currentVersion = currentTool.split('@')[1];
   const legacy = { 'npm-tool': 'codemetrics-ai@0.6.0-preview.2', 'dotnet-tool': 'CodeMetrics.AI@2.3.1',
     'npm-package': oldNpm, 'dotnet-package': oldNet, ...(currentTool === compatibility.defaults.npm ? { 'evidence-package': newNpm } : {}) };
-  const modern = { 'npm-tool': currentTool, 'dotnet-tool': 'CodeTestament.Scorecard@2.4.3', 'npm-package': newNpm, 'dotnet-package': newNet };
+  const modern = { 'npm-tool': currentTool, 'dotnet-tool': `CodeTestament.Scorecard@${process.env.SCORECARD_TEST_DOTNET_VERSION ?? compatibility.analyzers.dotnet.preferredVersion}`, 'npm-package': newNpm, 'dotnet-package': newNet };
   const success = (options, ...args) => {
     const result = invoke(options, ...args); assert.equal(result.code, 0, result.error + JSON.stringify(result.value));
     receipts.push(...result.value.results); return result.value.results[0];
