@@ -11,7 +11,7 @@
   "analyzers": {
     "dotnet": {
       "package": "CodeTestament.Scorecard",
-      "preferredVersion": "2.4.4",
+      "preferredVersion": "2.4.5",
       "testedVersions": [
         "2.4.5",
         "2.4.4",
@@ -20,7 +20,7 @@
         "2.4.1",
         "2.4.0"
       ],
-      "sourceRevision": "a87e3ec8c2d9a3ea3cc67312c4d4592b4b2f21dd"
+      "sourceRevision": "28425621b702e202d92197e4b4e6c70b80274007"
     },
     "python": {
       "package": "codetestament (bundled codetestament-python)",
@@ -60,7 +60,7 @@
   "evidenceToolVersion": "0.7.0",
   "defaults": {
     "npm": "codetestament@0.7.0",
-    "dotnet": "CodeTestament.Scorecard@2.4.4",
+    "dotnet": "CodeTestament.Scorecard@2.4.5",
     "javascript-typescript": "codetestament@0.7.0"
   },
   "installations": {
