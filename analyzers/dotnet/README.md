@@ -1,6 +1,6 @@
 # CodeTestament Scorecard
 
-> Published as `CodeTestament.Scorecard@2.4.4`. Existing CodeMetrics.AI
+> Published as `CodeTestament.Scorecard@2.4.5`. Existing CodeMetrics.AI
 > installations continue to use `code-metrics`; the new command is
 > `codetestament-dotnet`. See the [migration guide](../../docs/codetestament-migration.md).
 
@@ -9,7 +9,7 @@ A .NET 10 global tool that performs deterministic static analysis on .NET soluti
 ## Install
 
 ```bash
-dotnet tool install -g CodeTestament.Scorecard --version 2.4.4
+dotnet tool install -g CodeTestament.Scorecard --version 2.4.5
 ```
 
 ## Usage
@@ -329,12 +329,18 @@ silently suppressed. Evidence reports `outdatedFrameworkIncompatibleExcluded`,
 `outdatedFrameworkCompatibilityUnknown`, and the corresponding package/project/TFM details.
 Vulnerability and deprecation checks are unaffected.
 
-Outdated packages in projects identified by `Aspire.AppHost.Sdk` or
-`Aspire.Hosting.AppHost`, or whose project names end in `.AppHost` or `.ServiceDefaults`,
-do not contribute to the package-upgrade penalty. This follows the source-metric project
-filter; service-defaults code can also be referenced by deployed services. The excluded
-count is reported as `outdatedAspireExcluded`. Packages in other projects remain in scope,
-and vulnerable and deprecated dependencies remain visible and scored.
+Outdated packages in recognized Aspire AppHost projects do not contribute to the
+upgrade penalty and are reported in `outdatedAspireExcluded`. ServiceDefaults packages
+remain in scope because services can deploy them. Vulnerabilities and deprecations in
+all enabled projects continue to affect Dependency Management.
+
+To declare that a recognized `.AppHost` project is used only for local development,
+add `<CodeTestamentLocalAppHost>true</CodeTestamentLocalAppHost>` to an unconditional
+property group in its project file. Its vulnerability findings remain visible and
+affect Dependency Management, but do not affect Security when no other selected project
+references the host. This is a declaration, not proof of deployment behavior. Unmarked,
+conditionally marked, referenced, and ambiguously classified hosts remain Security inputs;
+the same vulnerable package used by a production or unknown project still counts.
 
 ### Passive request and response types
 

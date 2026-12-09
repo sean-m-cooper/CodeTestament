@@ -689,8 +689,7 @@ public static class DependencyProbe
                 var document = XDocument.Load(csproj);
                 var projectName = Path.GetFileNameWithoutExtension(csproj);
                 if (!IsAspireAppHost(document) &&
-                    !projectName.EndsWith(".AppHost", StringComparison.OrdinalIgnoreCase) &&
-                    !projectName.EndsWith(".ServiceDefaults", StringComparison.OrdinalIgnoreCase))
+                    !projectName.EndsWith(".AppHost", StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 result.Add(projectName);
