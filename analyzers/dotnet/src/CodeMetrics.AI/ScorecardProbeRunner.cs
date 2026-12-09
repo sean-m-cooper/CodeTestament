@@ -92,7 +92,7 @@ internal static class ScorecardProbeRunner
             dependency.Extra.TryGetValue("vulnerabilityAssessmentAvailable", out var available) && available is true);
         ((DimensionResult)dimensions["security"]).Extra["dependencyVulnerabilityScope"] = new
         {
-            policy = "production-and-unknown-projects-v1",
+            policy = "production-and-unknown-projects-local-apphost-v2",
             importedPackageVersions = vulnerabilityCount,
             excludedDevelopmentObservations = dependency.Findings.Count(f =>
                 DependencyFindingPopulation.IsVulnerability(f) && !DependencyFindingPopulation.IsSecurityInput(f)),

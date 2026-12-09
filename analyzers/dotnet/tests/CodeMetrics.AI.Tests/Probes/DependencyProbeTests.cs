@@ -7,7 +7,7 @@ namespace CodeMetrics.AI.Tests.Probes;
 public class DependencyProbeTests
 {
     [Fact]
-    public void AspireServiceDefaultsOutdated_AreExcluded_ButApplicationPackagesRemainIncluded()
+    public void AspireServiceDefaultsOutdated_AreIncluded_AlongsideApplicationPackages()
     {
         var dir = TempDir();
         try
@@ -23,9 +23,9 @@ public class DependencyProbeTests
                 ] }
                 """;
             var result = DependencyProbe.AnalyzeOutput(EmptyVulnerableOutput, output, EmptyDeprecatedOutput, dir, false);
-            result.Basis.Should().Contain("outdated=1,").And.Contain("outdatedAspireExcluded=1,");
+            result.Basis.Should().Contain("outdated=1,").And.Contain("outdatedAspireExcluded=0,");
             var findings = result.Findings.Where(f => f.Category == "outdatedDependency").ToArray();
-            findings.Single(f => f.Project == "Shop.ServiceDefaults.csproj").Observations["scoreDisposition"].Should().Be("excludedAspire");
+            findings.Single(f => f.Project == "Shop.ServiceDefaults.csproj").Observations["scoreDisposition"].Should().Be("included");
             findings.Single(f => f.Project == "Shop.Api.csproj").Observations["scoreDisposition"].Should().Be("included");
         }
         finally { Directory.Delete(dir, true); }

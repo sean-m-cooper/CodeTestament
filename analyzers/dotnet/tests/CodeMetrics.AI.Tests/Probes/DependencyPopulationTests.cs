@@ -75,6 +75,20 @@ public sealed class DependencyPopulationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("localAspireAppHost")]
+    [InlineData("test")]
+    [InlineData("benchmark")]
+    public void DevelopmentOnlyVulnerability_RemainsInDependencyManagementButNotSecurity(string scope)
+    {
+        var result = DependencyProbe.AnalyzeOutput(Report(1, 1), Empty, Empty, directory, false);
+        DependencyFindingPopulation.Attach(result, directory,
+            new Dictionary<string, string>(SolutionScope.PathComparer) { [Path.Combine(directory, "Project0.csproj")] = scope });
+        result.Score.Should().Be(0);
+        result.Findings.Where(DependencyFindingPopulation.IsVulnerability).Should().ContainSingle();
+        result.Findings.Where(DependencyFindingPopulation.IsSecurityInput).Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("production")]
     [InlineData("unknown")]
     [InlineData("unrecognized")]
@@ -83,7 +97,7 @@ public sealed class DependencyPopulationTests : IDisposable
         var result = DependencyProbe.AnalyzeOutput(Report(2, 3), Empty, Empty, directory, false);
         var scopes = new Dictionary<string, string>(SolutionScope.PathComparer)
         {
-            [Path.Combine(directory, "Project0.csproj")] = "test",
+            [Path.Combine(directory, "Project0.csproj")] = "localAspireAppHost",
             [Path.Combine(directory, "Project1.csproj")] = scope
         };
         DependencyFindingPopulation.Attach(result, directory, scopes);

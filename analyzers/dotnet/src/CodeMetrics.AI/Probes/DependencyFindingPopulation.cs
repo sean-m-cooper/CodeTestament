@@ -22,9 +22,11 @@ internal static class DependencyFindingPopulation
             finding.Observations["dependencyScope"] = scope;
             finding.Observations["dependencyScopeBasis"] = scope == "unknown"
                 ? "No unambiguous loaded project classification; retained as a security input."
-                : "Loaded project selection; describes project use, not proof of published package contents.";
+                : scope == "localAspireAppHost"
+                    ? "AppHost declares local-only use; retained in dependency management."
+                    : "Loaded project selection; describes project use, not proof of published package contents.";
             if (IsVulnerability(finding))
-                finding.Observations["securityScoreDisposition"] = scope is "test" or "benchmark"
+                finding.Observations["securityScoreDisposition"] = scope is "test" or "benchmark" or "localAspireAppHost"
                     ? "excludedDevelopmentScope" : "included";
         }
         foreach (var group in packages.GroupBy(f => f.Category).SelectMany(Groups))
@@ -55,7 +57,7 @@ internal static class DependencyFindingPopulation
         if (string.IsNullOrWhiteSpace(project) || scopes == null) return "unknown";
         var path = Path.GetFullPath(project, Path.GetFullPath(root));
         if (!scopes.TryGetValue(path, out var scope)) return "unknown";
-        return scope is "production" or "test" or "benchmark" ? scope : "unknown";
+        return scope is "production" or "test" or "benchmark" or "localAspireAppHost" ? scope : "unknown";
     }
 
     private static IEnumerable<IGrouping<string, Finding>> Groups(IEnumerable<Finding> findings) =>

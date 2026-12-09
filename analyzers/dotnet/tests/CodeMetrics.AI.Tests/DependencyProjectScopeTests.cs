@@ -6,6 +6,35 @@ namespace CodeMetrics.AI.Tests;
 
 public sealed class DependencyProjectScopeTests
 {
+    [Theory]
+    [InlineData("<CodeTestamentLocalAppHost>true</CodeTestamentLocalAppHost>", false, "localAspireAppHost")]
+    [InlineData("", false, "unknown")]
+    [InlineData("<CodeTestamentLocalAppHost Condition=\"'x' == 'x'\">true</CodeTestamentLocalAppHost>", false, "unknown")]
+    [InlineData("<CodeTestamentLocalAppHost>true</CodeTestamentLocalAppHost>", true, "unknown")]
+    public void LocalOnlyHostRequiresExplicitUnconditionalDeclarationAndNoProductionReference(
+        string property, bool productionReference, string expected)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "apphost-scope-" + Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        try
+        {
+            var hostPath = Path.Combine(root, "Shop.AppHost.csproj");
+            File.WriteAllText(hostPath, $"<Project><PropertyGroup>{property}</PropertyGroup></Project>");
+            using var workspace = new AdhocWorkspace();
+            var hostId = ProjectId.CreateNewId();
+            var appId = ProjectId.CreateNewId();
+            var solution = workspace.CurrentSolution
+                .AddProject(ProjectInfo.Create(hostId, VersionStamp.Create(), "Shop.AppHost", "Shop.AppHost", LanguageNames.CSharp, filePath: hostPath))
+                .AddProject(ProjectInfo.Create(appId, VersionStamp.Create(), "Shop.Api", "Shop.Api", LanguageNames.CSharp, filePath: Path.Combine(root, "Shop.Api.csproj")));
+            if (productionReference) solution = solution.AddProjectReference(appId, new ProjectReference(hostId));
+            var projects = solution.Projects.ToArray();
+            var selection = new SolutionProjectSelection(2, projects, projects,
+                [new SkippedProjectInfo { Name = "Shop.AppHost", Reason = "Aspire orchestration host" }], [appId]);
+            DependencyProjectScope.Create(selection, root)[hostPath].Should().Be(expected);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public void CollidingDisplayNames_DoNotTransferTestScopeToAnotherProject()
     {

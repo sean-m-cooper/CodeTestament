@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using System.Xml.Linq;
 
 namespace CodeMetrics.AI;
 
@@ -23,7 +24,28 @@ internal static class DependencyProjectScope
         var reasons = projects.SelectMany(p => selection.SkippedProjects.Where(s => s.Name == p.Name)).Select(s => s.Reason).ToArray();
         if (reasons.Any(r => r.StartsWith("Benchmark", StringComparison.Ordinal))) return "benchmark";
         if (reasons.Any(r => r.StartsWith("Test", StringComparison.Ordinal))) return "test";
+        if (projects.All(p => selection.SkippedProjects.Any(s => s.Name == p.Name && s.Reason == "Aspire orchestration host")) &&
+            reasons.All(r => r == "Aspire orchestration host") &&
+            DeclaresLocalOnly(project.FilePath!) &&
+            !selection.ActiveProjects.Where(p => projects.All(host => host.Id != p.Id))
+                .Any(p => p.Solution.GetProjectDependencyGraph().GetProjectsThatThisProjectTransitivelyDependsOn(p.Id)
+                    .Any(id => projects.Any(host => host.Id == id)))) return "localAspireAppHost";
         // Hosts, samples and unknown exclusions are not proof of development-only use.
         return "unknown";
+    }
+
+    private static bool DeclaresLocalOnly(string path)
+    {
+        try
+        {
+            var document = XDocument.Load(path);
+            var declarations = document.Descendants().Where(e => e.Name.LocalName == "CodeTestamentLocalAppHost").ToArray();
+            return declarations.Length == 1 && declarations[0].Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) &&
+                declarations[0].AncestorsAndSelf().All(e => e.Attribute("Condition") == null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return false;
+        }
     }
 }

@@ -57,15 +57,14 @@ All original package findings remain as project/TFM rows, preserving versions, a
 
 Dependency Management assesses all enabled projects, including tests and benchmarks. Development dependencies affect build, test and maintenance work, so their advisories retain the existing dependency score effect.
 
-Outdated observations for recognized Aspire AppHosts and projects named with the
-`.AppHost` or `.ServiceDefaults` suffix are excluded from the upgrade penalty and
-retained as informational evidence. Vulnerability and deprecation scoring is unchanged.
-Service defaults can be used by deployed services; this is a scoring boundary rather
-than proof of deployment scope.
+Outdated observations for recognized Aspire AppHosts are excluded from the upgrade
+penalty and retained as informational evidence. ServiceDefaults packages count under
+the normal compatibility policy because deployed services may reference them.
+Vulnerability and deprecation scoring in Dependency Management is unchanged.
 
-Security imports distinct vulnerable package/versions from `production` and `unknown` project scopes. It excludes observations confined to `test` or `benchmark` projects. A package appearing in both production and development is still a Security input. Direct and transitive observations of the same vulnerable version contribute once to the Security import count.
+Security imports distinct vulnerable package/versions from `production` and `unknown` project scopes. It excludes observations confined to `test`, `benchmark`, or explicitly declared local-only AppHost projects. A package appearing in both production and development is still a Security input. Direct and transitive observations of the same vulnerable version contribute once to the Security import count.
 
-Scope comes from the loaded project selection, including semantic test classification. Any analyzed production variant wins for a physical project. A benchmark-directory exclusion takes precedence over a test-like name for an excluded benchmark. Hosts, samples, missing paths and ambiguous/unrecognized classifications remain `unknown`; their advisories are conservatively retained in Security. This describes project use, not proof of what a published package contains or whether a vulnerable dependency is exploitable.
+Scope comes from the loaded project selection, including semantic test classification. Any analyzed production variant wins for a physical project. A benchmark-directory exclusion takes precedence over a test-like name for an excluded benchmark. A recognized `.AppHost` may declare local-only intent using the unconditional project property `CodeTestamentLocalAppHost=true`. If another selected project references that host, classification remains unknown. Unmarked hosts, samples, missing paths and ambiguous/unrecognized classifications remain `unknown`; their advisories are conservatively retained in Security. A declaration is not proof of what a published package contains or whether a vulnerable dependency is exploitable.
 
 The dependency findings expose `dependencyScope`, `dependencyScopeBasis` and, for vulnerabilities, `securityScoreDisposition`. The separate `dependencyPopulation` and Security `dependencyVulnerabilityScope` summaries report included versions and excluded development observations. `scoreDisposition` and `findingEffects` in Dependency Management continue to describe that dimension's own scoring; an exclusion from Security does not exclude a package from Dependency Management. Failed vulnerability queries still withhold Security scoring.
 
