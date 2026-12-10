@@ -2,7 +2,7 @@
 
 CodeMetrics.AI is becoming **CodeTestament**, with **CodeTestament Scorecard** as
 the assessment product. NuGet `CodeTestament.Scorecard@2.4.6` and stable npm `codetestament@0.7.0` are published. GitHub is now
-`sean-m-cooper/CodeTestament`, and plugin 0.4.0 selects these exact defaults.
+`sean-m-cooper/CodeTestament`, and plugin 0.4.3 selects these exact defaults.
 Supported legacy repository pins remain honored.
 
 The [local validation checkpoint](codetestament-migration-validation.md) records
