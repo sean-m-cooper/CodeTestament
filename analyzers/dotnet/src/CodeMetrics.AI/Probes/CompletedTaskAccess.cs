@@ -122,6 +122,9 @@ internal static class CompletedTaskAccess
         for (var index = block.Statements.IndexOf(statement) - 1; index >= 0; index--)
         {
             var preceding = block.Statements[index];
+            // A goto from before the proof can land on a label after it.
+            if (preceding is LabeledStatementSyntax)
+                return false;
             if (AssignsAwaitedWhenAny(preceding, receiver, model))
                 return true;
             if (WritesSymbol(preceding, receiver, model))

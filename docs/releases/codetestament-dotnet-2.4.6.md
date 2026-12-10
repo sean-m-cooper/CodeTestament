@@ -10,14 +10,16 @@ report task reads that are already provably complete in these shapes:
 - `await Task.WhenAll(X.Select(p => p.Task))` (or `Task.WhenAll(X)`), followed by
   `X.ToDictionary(t => t.Name, t => t.Task.Result)` or
   `foreach (var (name, task) in X) ... task.Result`. `X` must be a local `List<T>` or
-  array that is untouched between the await and the read. Lazy sequences are not trusted.
+  array created by its own declaration, never aliased, passed on or captured, and
+  untouched between the await and the read. Lazy sequences are not trusted.
 - Member-chain receivers such as `run.Task` and `view.Run.Task`, when every link is a
   local, a parameter, a readonly field, or a get-only/init-only auto-property. An
   `||` early exit such as `if (view == null || !view.Run.Task.IsCompletedSuccessfully) return ...;`
   qualifies when its branch ends in `return` or `throw`.
 
 Receivers written after the proof, settable/computed/overridable properties, guards
-that do not exit, `goto` inside the exit branch, and a WhenAll over a different
+that do not exit, `goto` inside the exit branch or onto a label after the proof,
+instance fields of mutable structs, and a WhenAll over a different
 collection or member are still reported. A preceding deconstruction assignment such as
 `(task, other) = (other, task)` now invalidates earlier WhenAll evidence.
 

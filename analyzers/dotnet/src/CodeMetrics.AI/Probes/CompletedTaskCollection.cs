@@ -102,11 +102,14 @@ internal static class CompletedTaskCollection
     private static bool HasPrecedingWhenAll(StatementSyntax anchor, ILocalSymbol collection, ISymbol? member, SemanticModel model)
     {
         if (anchor.Parent is not BlockSyntax block || References(anchor, collection, model) != 1 ||
-            IsCapturedAnywhere(collection, model))
+            MayEscape(collection, model))
             return false;
         for (var index = block.Statements.IndexOf(anchor) - 1; index >= 0; index--)
         {
             var statement = block.Statements[index];
+            // A goto from before the await can land on a label after it.
+            if (statement is LabeledStatementSyntax)
+                return false;
             if (statement is ExpressionStatementSyntax { Expression: var expression } &&
                 CompletedTaskAccess.AwaitedCombinator(expression, "WhenAll", model) is { ArgumentList.Arguments: [var argument] } &&
                 AwaitsElements(argument.Expression, collection, member, model))
@@ -172,11 +175,25 @@ internal static class CompletedTaskCollection
         if (CompletedTaskAccess.Unwrap(expression) is not IdentifierNameSyntax name ||
             model.GetSymbolInfo(name).Symbol is not ILocalSymbol local ||
             !(local.Type is IArrayTypeSymbol ||
-              local.Type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>"))
+              local.Type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>") ||
+            local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax
+            {
+                Initializer.Value: var initializer
+            } || !IsFreshCollection(initializer, model))
             return false;
         collection = local;
         return true;
     }
+
+    /// <summary>A collection created by its declaration, so no other reference can already hold it.</summary>
+    private static bool IsFreshCollection(ExpressionSyntax initializer, SemanticModel model) =>
+        CompletedTaskAccess.Unwrap(initializer) switch
+        {
+            BaseObjectCreationExpressionSyntax or ArrayCreationExpressionSyntax or
+                ImplicitArrayCreationExpressionSyntax or CollectionExpressionSyntax => true,
+            InvocationExpressionSyntax call => IsEnumerableMethod(call, model, "ToList", "ToArray"),
+            _ => false
+        };
 
     /// <summary>The lambda receives elements of the call's source: its first delegate parameter is TSource.</summary>
     private static bool PassesSourceElement(InvocationExpressionSyntax call, ArgumentSyntax argument, SemanticModel model)
@@ -187,8 +204,9 @@ internal static class CompletedTaskCollection
         var definition = extension.OriginalDefinition;
         var index = call.ArgumentList.Arguments.IndexOf(argument) + 1;
         return index < definition.Parameters.Length &&
+               definition.Parameters[0].Type is INamedTypeSymbol { TypeArguments: [var element] } &&
                definition.Parameters[index].Type is INamedTypeSymbol { DelegateInvokeMethod.Parameters: [var first, ..] } &&
-               first.Type is ITypeParameterSymbol { Name: "TSource" };
+               SymbolEqualityComparer.Default.Equals(first.Type, element);
     }
 
     /// <summary>
@@ -222,15 +240,30 @@ internal static class CompletedTaskCollection
         node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
             .Count(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, local));
 
-    /// <summary>A lambda or local function that captures X may change it at any time.</summary>
-    private static bool IsCapturedAnywhere(ILocalSymbol local, SemanticModel model)
+    /// <summary>
+    /// X may change without being named: a lambda or local function captures it, or another
+    /// reference was taken (alias, argument, return). Member calls, indexing, foreach and the
+    /// awaited WhenAll argument use X in place.
+    /// </summary>
+    private static bool MayEscape(ILocalSymbol local, SemanticModel model)
     {
         var scope = local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax()
             .Ancestors().FirstOrDefault(PerformanceFindingContext.IsFunction);
         return scope == null || scope.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name =>
             SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, local) &&
-            name.Ancestors().TakeWhile(node => node != scope).Any(IsDeferredBody));
+            (name.Ancestors().TakeWhile(node => node != scope).Any(IsDeferredBody) || !IsInPlaceUse(name, model)));
     }
+
+    private static bool IsInPlaceUse(IdentifierNameSyntax name, SemanticModel model) => name.Parent switch
+    {
+        MemberAccessExpressionSyntax member => member.Expression == name,
+        ElementAccessExpressionSyntax element => element.Expression == name,
+        CommonForEachStatementSyntax loop => loop.Expression == name,
+        ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.None, Parent.Parent: InvocationExpressionSyntax call } =>
+            model.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: "WhenAll" } method &&
+            method.ContainingType.ToDisplayString() == "System.Threading.Tasks.Task",
+        _ => false
+    };
 
     private static bool EntersFromBody(SyntaxNode access, SyntaxNode body) =>
         !access.Ancestors().TakeWhile(node => node != body).Any(IsDeferredBody);

@@ -21,6 +21,7 @@ public sealed class CompletedTaskGuardShapeTests
     [InlineData("await Task.WhenAll(a, b).ConfigureAwait(false); a = other; return a.Result;", true)]
     [InlineData("await Task.WhenAll(b).ConfigureAwait(false); return a.Result;", true)]
     [InlineData("await Task.WhenAll(a, b); (a, other) = (other, a); return a.Result;", true)]
+    [InlineData("if (a.Id > 0) goto read; await Task.WhenAll(a, b); read: Use(0); return a.Result;", true)]
     [InlineData("await Task.Delay(1).ConfigureAwait(false); return a.Result;", true)]
     public void ConfiguredWhenAll(string body, bool blocking) => Check($$"""
         async Task<int> M(Task<int> a, Task<int> b, Task<int> other) { {{body}} }
@@ -60,7 +61,7 @@ public sealed class CompletedTaskGuardShapeTests
     [InlineData("var results = tasks.Aggregate(0, (sum, t) => sum + t.Task.Result);", true)]
     public void ProjectedCollection(string read, bool blocking) => Check($$"""
         async Task M() {
-            var tasks = Start();
+            var tasks = Start().ToList();
             await Task.WhenAll(tasks.Select(t => t.Task)).ConfigureAwait(false);
             {{read}}
         }
@@ -69,8 +70,8 @@ public sealed class CompletedTaskGuardShapeTests
     [Fact]
     public void WhenAllOnADifferentCollection_StillFlagged() => Check("""
         async Task M() {
-            var tasks = Start();
-            var others = Start();
+            var tasks = Start().ToList();
+            var others = Start().ToList();
             await Task.WhenAll(others.Select(t => t.Task)).ConfigureAwait(false);
             var results = tasks.ToDictionary(t => t.Name, t => t.Task.Result);
         }
@@ -88,6 +89,22 @@ public sealed class CompletedTaskGuardShapeTests
             {{read}}
         }
         """, blocking);
+
+    [Theory]
+    [InlineData("var tasks = Shared;", "")]
+    [InlineData("var tasks = Start();", "")]
+    [InlineData("var tasks = Start().ToList(); var alias = tasks;", "alias.Add((\"x\", Run()));")]
+    [InlineData("var tasks = Start().ToList(); Keep(tasks);", "")]
+    public void CollectionThatMayBeShared_StillFlagged(string declaration, string between) => Check($$"""
+        async Task M() {
+            {{declaration}}
+            await Task.WhenAll(tasks.Select(t => t.Task)).ConfigureAwait(false);
+            {{between}}
+            foreach (var (name, task) in tasks) Use(task.Result);
+        }
+        static readonly List<(string Name, Task<int> Task)> Shared = Start();
+        static void Keep(List<(string Name, Task<int> Task)> tasks) { }
+        """, true);
 
     [Fact]
     public void LazyProjectionNotMaterialized_StillFlagged() => Check("""
@@ -113,7 +130,7 @@ public sealed class CompletedTaskGuardShapeTests
     [Fact]
     public void CollectionCapturedByALambda_StillFlagged() => Check("""
         async Task M() {
-            var tasks = Start();
+            var tasks = Start().ToList();
             Action add = () => tasks.Add(("x", Run()));
             await Task.WhenAll(tasks.Select(t => t.Task)).ConfigureAwait(false);
             add();
@@ -154,6 +171,15 @@ public sealed class CompletedTaskGuardShapeTests
         private readonly Task<int> cached = Run();
         int M() => cached.IsCompleted ? cached.Result : 0;
         """, false);
+
+    [Fact]
+    public void ReadonlyFieldOfAMutableStruct_StillFlagged() => Check("""
+        struct S {
+            readonly Task<int> cached;
+            void Reset() => this = default;
+            int M() { if (!cached.IsCompleted) return 0; Reset(); return cached.Result; }
+        }
+        """, true);
 
     private static void Check(string members, bool expectFinding)
     {

@@ -66,6 +66,11 @@ internal sealed class TaskReceiverPath
 
     private static bool Add(ISymbol? symbol, bool isRoot, ImmutableArray<ISymbol>.Builder links)
     {
+        // A mutating method of a non-readonly struct can assign 'this', replacing an instance
+        // field or auto-property root without a visible assignment.
+        if (isRoot && symbol is IFieldSymbol or IPropertySymbol && !symbol.IsStatic &&
+            symbol.ContainingType is { IsValueType: true, IsReadOnly: false })
+            return false;
         var trusted = symbol switch
         {
             ILocalSymbol or IParameterSymbol => isRoot,
