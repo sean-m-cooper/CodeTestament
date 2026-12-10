@@ -270,32 +270,49 @@ internal static class CompletedTaskCollection
         _ => false
     };
 
+    // Allowlists, not blocklists: a LINQ operator may return its source unchanged (AsEnumerable,
+    // Cast, OfType, and DefaultIfEmpty on a nonempty array in .NET 10), so only operations known
+    // to return a scalar, an element, a fresh copy or a private iterator count as in-place uses.
+    private static readonly HashSet<string> InPlaceEnumerableMethods = new(StringComparer.Ordinal)
+    {
+        "Select", "Where", "ToList", "ToArray", "ToDictionary", "ToHashSet", "ToLookup",
+        "Count", "LongCount", "Any", "All", "Contains", "Sum", "Min", "Max", "Average", "MinBy", "MaxBy",
+        "First", "FirstOrDefault", "Last", "LastOrDefault", "Single", "SingleOrDefault",
+        "ElementAt", "ElementAtOrDefault", "SequenceEqual"
+    };
+
+    private static readonly HashSet<string> InPlaceListMembers = new(StringComparer.Ordinal)
+    {
+        "Add", "AddRange", "Insert", "InsertRange", "Remove", "RemoveAt", "RemoveAll", "RemoveRange", "Clear",
+        "Count", "Capacity", "Contains", "IndexOf", "LastIndexOf", "Exists", "TrueForAll",
+        "Find", "FindIndex", "FindLast", "FindLastIndex", "FindAll", "ConvertAll", "GetRange",
+        "ToArray", "CopyTo", "Sort", "Reverse", "ForEach", "EnsureCapacity", "TrimExcess"
+    };
+
+    private static readonly HashSet<string> InPlaceArrayMembers = new(StringComparer.Ordinal)
+    {
+        "Length", "LongLength", "Rank", "GetLength", "GetLongLength", "CopyTo"
+    };
+
     /// <summary>
-    /// An invoked List/array/Enumerable member, or a List/array property, whose result cannot be X
-    /// or its storage. AsEnumerable, Cast and OfType can return the source itself; SyncRoot,
-    /// span conversions and method groups (which can run later) are rejected too.
+    /// An allowlisted List/array member or Enumerable operator whose result cannot be X or its
+    /// storage. Method groups are rejected because they can run later.
     /// </summary>
     private static bool IsInPlaceMember(MemberAccessExpressionSyntax member, SemanticModel model)
     {
-        switch (model.GetSymbolInfo(member).Symbol)
-        {
-            case IMethodSymbol method:
-                if (member.Parent is not InvocationExpressionSyntax call || call.Expression != member)
-                    return false;
-                return method.ReducedFrom is { } extension
-                    ? extension.ContainingType.ToDisplayString() == "System.Linq.Enumerable" &&
-                      extension.Name is not ("AsEnumerable" or "Cast" or "OfType")
-                    : IsCollectionType(method.ContainingType);
-            case IPropertySymbol property:
-                return property.Name != "SyncRoot" && IsCollectionType(property.ContainingType);
-            default:
-                return false;
-        }
+        var symbol = model.GetSymbolInfo(member).Symbol;
+        if (symbol is IMethodSymbol && (member.Parent is not InvocationExpressionSyntax call || call.Expression != member))
+            return false;
+        if (symbol is IMethodSymbol { ReducedFrom: { } extension })
+            return extension.ContainingType.ToDisplayString() == "System.Linq.Enumerable" &&
+                   InPlaceEnumerableMethods.Contains(extension.Name);
+        if (symbol is not (IMethodSymbol or IPropertySymbol) || symbol.IsStatic)
+            return false;
+        var type = symbol.ContainingType;
+        return type.SpecialType == SpecialType.System_Array ? InPlaceArrayMembers.Contains(symbol.Name) :
+            type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>" &&
+            InPlaceListMembers.Contains(symbol.Name);
     }
-
-    private static bool IsCollectionType(INamedTypeSymbol type) =>
-        type.SpecialType == SpecialType.System_Array ||
-        type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>";
 
     private static bool EntersFromBody(SyntaxNode access, SyntaxNode body) =>
         !access.Ancestors().TakeWhile(node => node != body).Any(IsDeferredBody);

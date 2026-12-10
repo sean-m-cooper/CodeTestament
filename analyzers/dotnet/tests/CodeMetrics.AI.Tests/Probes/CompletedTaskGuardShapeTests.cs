@@ -187,6 +187,9 @@ public sealed class CompletedTaskGuardShapeTests
     // A view that can be the source itself, or a method group that runs later, is an alias.
     [InlineData("var alias = tasks.AsEnumerable();", "((Task<int>[])alias)[0] = pending;")]
     [InlineData("var alias = tasks.Cast<Task<int>>();", "((Task<int>[])alias)[0] = pending;")]
+    // DefaultIfEmpty returns a nonempty array itself on .NET 10; unlisted operators are not trusted.
+    [InlineData("var alias = tasks.DefaultIfEmpty();", "((Task<int>[])alias)[0] = pending;")]
+    [InlineData("var alias = tasks.Skip(0);", "((Task<int>[])alias)[0] = pending;")]
     [InlineData("var alias = (object)tasks.SyncRoot;", "((Task<int>[])alias)[0] = pending;")]
     [InlineData("Func<Task<int>[]> alias = tasks.ToArray;", "")]
     public void CollectionViewOrMethodGroup_IsAnAlias(string declaration, string between) => Check($$"""

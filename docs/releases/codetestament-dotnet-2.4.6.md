@@ -20,9 +20,11 @@ report task reads that are already provably complete in these shapes:
 Receivers written after the proof, settable/computed/overridable properties, guards
 that do not exit, `goto` inside the exit branch or onto a label after the proof,
 instance fields of mutable structs, and a WhenAll over a different
-collection or member are still reported. So are collections exposed through `AsEnumerable`,
-`Cast`, `OfType`, `SyncRoot` or a method group, and lambdas whose parameter is not the
-source element (such as unseeded `Aggregate`'s accumulator).
+collection or member are still reported. So are collections used through any operation
+outside an allowlist of copies, scalars and private iterators (for example `AsEnumerable`,
+`Cast`, `DefaultIfEmpty` or `SyncRoot`, which can expose the source) or through a method
+group, and lambdas whose parameter is not the source element (such as unseeded
+`Aggregate`'s accumulator).
 
 These changes also tighten existing proofs:
 
