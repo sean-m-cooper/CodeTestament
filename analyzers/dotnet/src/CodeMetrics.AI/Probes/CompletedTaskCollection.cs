@@ -43,7 +43,7 @@ internal static class CompletedTaskCollection
                 is not { Parent: ArgumentSyntax { NameColon: null } argument } lambda ||
             argument.Parent?.Parent is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax source } call ||
             !EntersFromBody(access, lambda) ||
-            WritesBefore(lambda, access, parameter, model) ||
+            MayChange(lambda, access, parameter, model) ||
             !PassesSourceElement(call, argument, model) || !IsConsumedEagerly(call, model) ||
             !IsMaterializedLocal(source.Expression, model, out var collection))
             return false;
@@ -71,7 +71,7 @@ internal static class CompletedTaskCollection
         else
             return false;
         if (!loop.Statement.Span.Contains(access.Span) || !EntersFromBody(access, loop.Statement) ||
-            WritesBefore(loop.Statement, access, local, model) ||
+            MayChange(loop.Statement, access, local, model) ||
             !IsMaterializedLocal(loop.Expression, model, out var collection))
             return false;
         var anchor = CompletedTaskAccess.EnclosingBlockStatement(loop);
@@ -195,7 +195,11 @@ internal static class CompletedTaskCollection
             _ => false
         };
 
-    /// <summary>The lambda receives elements of the call's source: its first delegate parameter is TSource.</summary>
+    /// <summary>
+    /// The lambda's parameter is a source element: the delegate is <c>(TSource)</c> or
+    /// <c>(TSource, int index)</c>. Unseeded Aggregate's first parameter also has type TSource,
+    /// but after the first step it is the previous callback result.
+    /// </summary>
     private static bool PassesSourceElement(InvocationExpressionSyntax call, ArgumentSyntax argument, SemanticModel model)
     {
         if (model.GetSymbolInfo(call).Symbol is not IMethodSymbol { ReducedFrom: { } extension } ||
@@ -205,8 +209,9 @@ internal static class CompletedTaskCollection
         var index = call.ArgumentList.Arguments.IndexOf(argument) + 1;
         return index < definition.Parameters.Length &&
                definition.Parameters[0].Type is INamedTypeSymbol { TypeArguments: [var element] } &&
-               definition.Parameters[index].Type is INamedTypeSymbol { DelegateInvokeMethod.Parameters: [var first, ..] } &&
-               SymbolEqualityComparer.Default.Equals(first.Type, element);
+               definition.Parameters[index].Type is INamedTypeSymbol { DelegateInvokeMethod.Parameters: var parameters } &&
+               parameters.Length is 1 or 2 && SymbolEqualityComparer.Default.Equals(parameters[0].Type, element) &&
+               (parameters.Length == 1 || parameters[1].Type.SpecialType == SpecialType.System_Int32);
     }
 
     /// <summary>
@@ -242,8 +247,8 @@ internal static class CompletedTaskCollection
 
     /// <summary>
     /// X may change without being named: a lambda or local function captures it, or another
-    /// reference was taken (alias, argument, return). Member calls, indexing, foreach and the
-    /// awaited WhenAll argument use X in place.
+    /// reference was taken (alias, view, argument, return). Member calls that cannot hand out X,
+    /// indexing, foreach and the awaited WhenAll argument use X in place.
     /// </summary>
     private static bool MayEscape(ILocalSymbol local, SemanticModel model)
     {
@@ -256,8 +261,8 @@ internal static class CompletedTaskCollection
 
     private static bool IsInPlaceUse(IdentifierNameSyntax name, SemanticModel model) => name.Parent switch
     {
-        MemberAccessExpressionSyntax member => member.Expression == name,
-        ElementAccessExpressionSyntax element => element.Expression == name,
+        MemberAccessExpressionSyntax member => member.Expression == name && IsInPlaceMember(member, model),
+        ElementAccessExpressionSyntax element => element.Expression == name && element.Parent is not RefExpressionSyntax,
         CommonForEachStatementSyntax loop => loop.Expression == name,
         ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.None, Parent.Parent: InvocationExpressionSyntax call } =>
             model.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: "WhenAll" } method &&
@@ -265,13 +270,43 @@ internal static class CompletedTaskCollection
         _ => false
     };
 
+    /// <summary>
+    /// An invoked List/array/Enumerable member, or a List/array property, whose result cannot be X
+    /// or its storage. AsEnumerable, Cast and OfType can return the source itself; SyncRoot,
+    /// span conversions and method groups (which can run later) are rejected too.
+    /// </summary>
+    private static bool IsInPlaceMember(MemberAccessExpressionSyntax member, SemanticModel model)
+    {
+        switch (model.GetSymbolInfo(member).Symbol)
+        {
+            case IMethodSymbol method:
+                if (member.Parent is not InvocationExpressionSyntax call || call.Expression != member)
+                    return false;
+                return method.ReducedFrom is { } extension
+                    ? extension.ContainingType.ToDisplayString() == "System.Linq.Enumerable" &&
+                      extension.Name is not ("AsEnumerable" or "Cast" or "OfType")
+                    : IsCollectionType(method.ContainingType);
+            case IPropertySymbol property:
+                return property.Name != "SyncRoot" && IsCollectionType(property.ContainingType);
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsCollectionType(INamedTypeSymbol type) =>
+        type.SpecialType == SpecialType.System_Array ||
+        type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>";
+
     private static bool EntersFromBody(SyntaxNode access, SyntaxNode body) =>
         !access.Ancestors().TakeWhile(node => node != body).Any(IsDeferredBody);
 
     private static bool IsDeferredBody(SyntaxNode node) =>
         node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax;
 
-    private static bool WritesBefore(SyntaxNode scope, SyntaxNode access, ISymbol variable, SemanticModel model) =>
-        scope.DescendantNodes().Where(node => node.SpanStart < access.SpanStart)
-            .Any(node => CompletedTaskAccess.WritesReceiver(node, TaskReceiverPath.ForSymbol(variable), model));
+    /// <summary>The element variable is aliased, or a write can reach the read (see WriteCanReach).</summary>
+    private static bool MayChange(SyntaxNode scope, SyntaxNode access, ISymbol variable, SemanticModel model)
+    {
+        var path = TaskReceiverPath.ForSymbol(variable);
+        return path.RootMayBeAliased(model) || CompletedTaskAccess.WriteCanReach(scope, access, path, model);
+    }
 }

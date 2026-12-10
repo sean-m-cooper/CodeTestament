@@ -43,6 +43,34 @@ internal sealed class TaskReceiverPath
         expression != null && TryCreate(expression, model, out var other) &&
         other.links.SequenceEqual(links, SymbolEqualityComparer.Default);
 
+    /// <summary>
+    /// The root's storage can change without an assignment that names it: a ref/out/in
+    /// parameter or ref local refers to other storage, <c>ref root</c> or <c>&amp;root</c> creates
+    /// such an alias, and a primary-constructor parameter is shared state of the instance.
+    /// Readonly fields and get-only properties can only be aliased read-only.
+    /// </summary>
+    public bool RootMayBeAliased(SemanticModel model)
+    {
+        if (Root is IParameterSymbol { RefKind: not RefKind.None } or ILocalSymbol { IsRef: true })
+            return true;
+        if (Root is not (ILocalSymbol or IParameterSymbol))
+            return false;
+        var declaration = Root.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+        var scope = declaration?.Ancestors().FirstOrDefault(PerformanceFindingContext.IsFunction) ??
+                    (Root is ILocalSymbol ? declaration?.FirstAncestorOrSelf<CompilationUnitSyntax>() : null);
+        return scope == null || scope.DescendantNodes().Any(node => node switch
+        {
+            RefExpressionSyntax reference => MentionsRoot(reference.Expression, model),
+            PrefixUnaryExpressionSyntax address when address.IsKind(SyntaxKind.AddressOfExpression) =>
+                MentionsRoot(address.Operand, model),
+            _ => false
+        });
+    }
+
+    private bool MentionsRoot(SyntaxNode node, SemanticModel model) =>
+        node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
+            SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, Root));
+
     public bool Contains(ISymbol? symbol) =>
         symbol != null && links.Any(link => SymbolEqualityComparer.Default.Equals(link, symbol));
 

@@ -20,8 +20,18 @@ report task reads that are already provably complete in these shapes:
 Receivers written after the proof, settable/computed/overridable properties, guards
 that do not exit, `goto` inside the exit branch or onto a label after the proof,
 instance fields of mutable structs, and a WhenAll over a different
-collection or member are still reported. A preceding deconstruction assignment such as
-`(task, other) = (other, task)` now invalidates earlier WhenAll evidence.
+collection or member are still reported. So are collections exposed through `AsEnumerable`,
+`Cast`, `OfType`, `SyncRoot` or a method group, and lambdas whose parameter is not the
+source element (such as unseeded `Aggregate`'s accumulator).
+
+These changes also tighten existing proofs:
+
+- A preceding deconstruction assignment such as `(task, other) = (other, task)` now
+  invalidates earlier WhenAll evidence.
+- A receiver write inside a loop around the read invalidates the proof, even when it
+  appears after the read in source.
+- `ref` and `in` parameters, `ref` locals, receivers aliased with `ref`/`&`, and
+  primary-constructor parameters are no longer trusted as completion roots.
 
 The ruleset is `dotnet-2026-12-10-guarded-task-results`. Regenerate comparison
 baselines with the same analyzer version for both revisions.

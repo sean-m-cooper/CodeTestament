@@ -13,6 +13,7 @@ internal static class CompletedTaskAccess
             CompletedTaskCollection.IsCompletedElement(access, receiver, semanticModel))
             return true;
         return TaskReceiverPath.TryCreate(receiver, semanticModel, out var path) &&
+            !path.RootMayBeAliased(semanticModel) &&
             (HasCompletionGuard(access, path, semanticModel) || HasConditionalGuard(access, path, semanticModel) ||
              HasSwitchGuard(access, path, semanticModel) || HasShortCircuitGuard(access, path, semanticModel) ||
              HasPrecedingCompletion(access, path, semanticModel));
@@ -96,9 +97,25 @@ internal static class CompletedTaskAccess
             GuardAppliesToAccess(guard, access) &&
             !guard.Condition.DescendantNodesAndSelf().Any(node => WritesReceiver(node, receiver, model)) &&
             ProvesCompletion(guard.Condition, receiver, model) &&
-            !guard.Statement.DescendantNodesAndSelf().Where(node => node.SpanStart < access.SpanStart)
-                .Any(node => WritesReceiver(node, receiver, model)));
+            !WriteCanReach(guard.Statement, access, receiver, model));
     }
+
+    /// <summary>
+    /// A receiver write inside <paramref name="scope"/> that can run before the access: one
+    /// earlier in source, or any write in a loop around the access (a later iteration repeats
+    /// the read after it). A goto in the scope can also jump backwards, so it counts as a loop.
+    /// </summary>
+    internal static bool WriteCanReach(SyntaxNode scope, SyntaxNode access, TaskReceiverPath receiver, SemanticModel model)
+    {
+        var loop = access.Ancestors().TakeWhile(node => node != scope).Append(scope).LastOrDefault(IsLoop) ??
+                   (scope.DescendantNodesAndSelf().OfType<GotoStatementSyntax>().Any() ? scope : null);
+        return scope.DescendantNodesAndSelf()
+            .Where(node => node.SpanStart < access.SpanStart || (loop != null && loop.Span.Contains(node.Span)))
+            .Any(node => WritesReceiver(node, receiver, model));
+    }
+
+    private static bool IsLoop(SyntaxNode node) =>
+        node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax;
 
     private static bool GuardAppliesToAccess(IfStatementSyntax guard, SyntaxNode access) =>
         !access.Ancestors().TakeWhile(node => node != guard)
@@ -113,8 +130,7 @@ internal static class CompletedTaskAccess
         if (access.Ancestors().TakeWhile(node => node != statement)
             .Any(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
             return false;
-        if (statement.DescendantNodes().Where(node => node.SpanStart < access.SpanStart)
-            .Any(node => WritesReceiver(node, receiver, model)))
+        if (WriteCanReach(statement, access, receiver, model))
             return false;
 
         // Search backwards: a write invalidates earlier completion evidence, while

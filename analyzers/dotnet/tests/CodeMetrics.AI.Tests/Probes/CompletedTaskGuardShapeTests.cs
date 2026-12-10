@@ -181,6 +181,77 @@ public sealed class CompletedTaskGuardShapeTests
         }
         """, true);
 
+    // ── PR #33 review regressions ───────────────────────────────────────────
+
+    [Theory]
+    // A view that can be the source itself, or a method group that runs later, is an alias.
+    [InlineData("var alias = tasks.AsEnumerable();", "((Task<int>[])alias)[0] = pending;")]
+    [InlineData("var alias = tasks.Cast<Task<int>>();", "((Task<int>[])alias)[0] = pending;")]
+    [InlineData("var alias = (object)tasks.SyncRoot;", "((Task<int>[])alias)[0] = pending;")]
+    [InlineData("Func<Task<int>[]> alias = tasks.ToArray;", "")]
+    public void CollectionViewOrMethodGroup_IsAnAlias(string declaration, string between) => Check($$"""
+        async Task M(Task<int> pending) {
+            var tasks = new[] { Run(), Run() };
+            {{declaration}}
+            await Task.WhenAll(tasks);
+            {{between}}
+            var total = tasks.Sum(t => t.Result);
+        }
+        """, true);
+
+    [Fact]
+    public void InPlaceCollectionUsesBeforeTheAwait_StayRecognized() => Check("""
+        async Task M() {
+            var tasks = new List<Task<int>>();
+            tasks.Add(Run());
+            var count = tasks.Count + tasks.Where(t => t != null).Count();
+            await Task.WhenAll(tasks);
+            var total = tasks.Sum(t => t.Result);
+        }
+        """, false);
+
+    [Theory]
+    // Unseeded Aggregate's first parameter is the previous callback result after step one.
+    [InlineData("var last = tasks.Aggregate((acc, next) => { Use(acc.Result); return pending; });", true)]
+    [InlineData("var last = tasks.Aggregate((acc, next) => { Use(next.Result); return acc; });", true)]
+    // The indexed Select overload still passes the element first.
+    [InlineData("var values = tasks.Select((t, index) => t.Result + index).ToList();", false)]
+    // A write a later loop iteration repeats before the read.
+    [InlineData("var total = tasks.Sum(t => { for (var i = 0; i < 2; i++) { Use(t.Result); t = pending; } return 0; });", true)]
+    [InlineData("var total = tasks.Sum(t => { var i = 0; again: Use(t.Result); t = pending; if (i++ < 1) goto again; return 0; });", true)]
+    // Each invocation rebinds the parameter, so a write after the read cannot reach it.
+    [InlineData("var total = tasks.Sum(t => { Use(t.Result); t = pending; return 0; });", false)]
+    public void ElementLambdaRoles(string read, bool blocking) => Check($$"""
+        async Task M(Task<int> pending) {
+            var tasks = new[] { Run(), Run(), Run() };
+            await Task.WhenAll(tasks);
+            {{read}}
+        }
+        """, blocking);
+
+    [Theory]
+    [InlineData("if (a.IsCompleted) { for (var i = 0; i < 2; i++) { Use(a.Result); a = other; } }", true)]
+    [InlineData("await Task.WhenAll(a, b); for (; a.Result > 0; a = other) { }", true)]
+    [InlineData("await Task.WhenAll(a, b); while (b.IsCompleted) { Use(a.Result); a = other; }", true)]
+    [InlineData("if (a.IsCompleted) { for (var i = 0; i < 2; i++) Use(a.Result); a = other; }", false)]
+    public void WritesOnEarlierLoopIterations(string body, bool blocking) => Check($$"""
+        async Task M(Task<int> a, Task<int> b, Task<int> other) { {{body}} }
+        """, blocking);
+
+    [Theory]
+    [InlineData("ref var alias = ref run; if (!run.Task.IsCompleted) return 0; alias = pendingRun; return run.Task.Result;", true)]
+    [InlineData("ref var alias = ref task; if (!task.IsCompleted) return 0; alias = pending; return task.Result;", true)]
+    [InlineData("if (!run.Task.IsCompleted) return 0; return run.Task.Result;", false)]
+    public void RefAliasOfTheRoot(string body, bool blocking) => Check($$"""
+        int M(ReportRun run, ReportRun pendingRun, Task<int> task, Task<int> pending) { {{body}} }
+        """, blocking);
+
+    [Theory]
+    [InlineData("int M(ref ReportRun run) { if (!run.Task.IsCompleted) return 0; return run.Task.Result; }")]
+    [InlineData("int M(in Task<int> task) => task.IsCompleted ? task.Result : 0;")]
+    [InlineData("class Primary(Task<int> task) { int M() => task.IsCompleted ? task.Result : 0; void Reset() => task = Run(); }")]
+    public void RootThatRefersToSharedStorage_StillFlagged(string members) => Check(members, true);
+
     private static void Check(string members, bool expectFinding)
     {
         var (_, _, compilation) = RoslynTestHelper.CompileCodeAtPath($$"""
