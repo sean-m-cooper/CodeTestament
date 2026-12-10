@@ -13,6 +13,7 @@
       "package": "CodeTestament.Scorecard",
       "preferredVersion": "2.4.5",
       "testedVersions": [
+        "2.4.6",
         "2.4.5",
         "2.4.4",
         "2.4.3",
@@ -459,6 +460,20 @@
           "dotnet": {
             "name": "CodeTestament.Scorecard",
             "version": "2.4.5"
+          }
+        },
+        "requiresLocalPackage": false
+      },
+      {
+        "package": "CodeTestament.Scorecard",
+        "version": "2.4.6",
+        "commands": {
+          "dotnet": "codetestament-dotnet"
+        },
+        "tools": {
+          "dotnet": {
+            "name": "CodeTestament.Scorecard",
+            "version": "2.4.6"
           }
         },
         "requiresLocalPackage": false
