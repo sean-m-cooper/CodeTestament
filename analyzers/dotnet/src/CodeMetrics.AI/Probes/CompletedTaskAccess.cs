@@ -9,16 +9,16 @@ internal static class CompletedTaskAccess
     public static bool IsKnownCompleted(
         SyntaxNode access, ExpressionSyntax receiver, SemanticModel semanticModel)
     {
-        if (CompletedTaskReturn.IsCompleted(receiver, semanticModel))
+        if (CompletedTaskReturn.IsCompleted(receiver, semanticModel) ||
+            CompletedTaskCollection.IsCompletedElement(access, receiver, semanticModel))
             return true;
-        var symbol = semanticModel.GetSymbolInfo(receiver).Symbol;
-        return symbol is ILocalSymbol or IParameterSymbol &&
-            (HasCompletionGuard(access, symbol, semanticModel) || HasConditionalGuard(access, symbol, semanticModel) ||
-             HasSwitchGuard(access, symbol, semanticModel) || HasShortCircuitGuard(access, symbol, semanticModel) ||
-             HasPrecedingCompletion(access, symbol, semanticModel));
+        return TaskReceiverPath.TryCreate(receiver, semanticModel, out var path) &&
+            (HasCompletionGuard(access, path, semanticModel) || HasConditionalGuard(access, path, semanticModel) ||
+             HasSwitchGuard(access, path, semanticModel) || HasShortCircuitGuard(access, path, semanticModel) ||
+             HasPrecedingCompletion(access, path, semanticModel));
     }
 
-    private static bool HasShortCircuitGuard(SyntaxNode access, ISymbol receiver, SemanticModel model)
+    private static bool HasShortCircuitGuard(SyntaxNode access, TaskReceiverPath receiver, SemanticModel model)
     {
         foreach (var binary in access.Ancestors().TakeWhile(node => !PerformanceFindingContext.IsFunction(node))
                      .OfType<BinaryExpressionSyntax>())
@@ -37,7 +37,7 @@ internal static class CompletedTaskAccess
         return false;
     }
 
-    private static bool HasSwitchGuard(SyntaxNode access, ISymbol receiver, SemanticModel model)
+    private static bool HasSwitchGuard(SyntaxNode access, TaskReceiverPath receiver, SemanticModel model)
     {
         foreach (var ancestor in access.Ancestors().TakeWhile(node => !PerformanceFindingContext.IsFunction(node)))
         {
@@ -52,7 +52,7 @@ internal static class CompletedTaskAccess
         return false;
     }
 
-    private static bool LabelProvesCompletion(SwitchLabelSyntax label, ExpressionSyntax value, ISymbol receiver, SemanticModel model) =>
+    private static bool LabelProvesCompletion(SwitchLabelSyntax label, ExpressionSyntax value, TaskReceiverPath receiver, SemanticModel model) =>
         label switch
         {
             CaseSwitchLabelSyntax constant => IsCompletedStatus(Unwrap(value), constant.Value, receiver, model),
@@ -60,7 +60,7 @@ internal static class CompletedTaskAccess
             _ => false
         };
 
-    private static bool PatternProvesCompletion(PatternSyntax pattern, ExpressionSyntax value, ISymbol receiver, SemanticModel model) =>
+    private static bool PatternProvesCompletion(PatternSyntax pattern, ExpressionSyntax value, TaskReceiverPath receiver, SemanticModel model) =>
         pattern switch
         {
             ConstantPatternSyntax constant => IsCompletedStatus(Unwrap(value), constant.Expression, receiver, model),
@@ -70,7 +70,7 @@ internal static class CompletedTaskAccess
             _ => false
         };
 
-    private static bool HasConditionalGuard(SyntaxNode access, ISymbol receiver, SemanticModel model)
+    private static bool HasConditionalGuard(SyntaxNode access, TaskReceiverPath receiver, SemanticModel model)
     {
         foreach (var conditional in access.Ancestors().OfType<ConditionalExpressionSyntax>())
         {
@@ -90,7 +90,7 @@ internal static class CompletedTaskAccess
         return false;
     }
 
-    private static bool HasCompletionGuard(SyntaxNode access, ISymbol receiver, SemanticModel model)
+    private static bool HasCompletionGuard(SyntaxNode access, TaskReceiverPath receiver, SemanticModel model)
     {
         return access.Ancestors().OfType<IfStatementSyntax>().Any(guard =>
             GuardAppliesToAccess(guard, access) &&
@@ -105,9 +105,9 @@ internal static class CompletedTaskAccess
             .Any(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax) &&
         guard.Statement.Span.Contains(access.Span);
 
-    private static bool HasPrecedingCompletion(SyntaxNode access, ISymbol receiver, SemanticModel model)
+    private static bool HasPrecedingCompletion(SyntaxNode access, TaskReceiverPath receiver, SemanticModel model)
     {
-        var statement = access.AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault();
+        var statement = EnclosingBlockStatement(access.AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault());
         if (statement?.Parent is not BlockSyntax block)
             return false;
         if (access.Ancestors().TakeWhile(node => node != statement)
@@ -136,22 +136,47 @@ internal static class CompletedTaskAccess
         return false;
     }
 
-    private static bool ExitsUnlessCompleted(StatementSyntax statement, ISymbol receiver, SemanticModel model)
+    /// <summary>
+    /// Climbs from a braceless if/else branch to the statement that sits directly in a block.
+    /// Callers check the whole climbed statement for receiver writes before the access.
+    /// </summary>
+    internal static StatementSyntax? EnclosingBlockStatement(StatementSyntax? statement)
+    {
+        while (statement?.Parent is IfStatementSyntax or ElseClauseSyntax)
+            statement = statement.Parent as IfStatementSyntax ?? (IfStatementSyntax)statement.Parent.Parent!;
+        return statement;
+    }
+
+    private static bool ExitsUnlessCompleted(StatementSyntax statement, TaskReceiverPath receiver, SemanticModel model)
     {
         if (statement is not IfStatementSyntax { Else: null } guard ||
-            Unwrap(guard.Condition) is not PrefixUnaryExpressionSyntax negative ||
-            !negative.IsKind(SyntaxKind.LogicalNotExpression) ||
-            !ProvesCompletion(negative.Operand, receiver, model))
+            guard.Condition.DescendantNodesAndSelf().Any(node => WritesReceiver(node, receiver, model)) ||
+            guard.Statement.DescendantNodesAndSelf().OfType<GotoStatementSyntax>().Any() ||
+            !Disjuncts(guard.Condition, model).Any(disjunct =>
+                Unwrap(disjunct) is PrefixUnaryExpressionSyntax negative &&
+                negative.IsKind(SyntaxKind.LogicalNotExpression) &&
+                ProvesCompletion(negative.Operand, receiver, model)))
             return false;
+        // Falling through means every disjunct was false, so a negated completion test held.
         // Only an unconditional return/throw from this branch establishes the fast path.
         var terminal = guard.Statement is BlockSyntax block ? block.Statements.LastOrDefault() : guard.Statement;
         return terminal is ReturnStatementSyntax or ThrowStatementSyntax;
     }
 
-    private static ExpressionSyntax Unwrap(ExpressionSyntax expression) =>
+    private static IEnumerable<ExpressionSyntax> Disjuncts(ExpressionSyntax condition, SemanticModel model)
+    {
+        condition = Unwrap(condition);
+        // A user-defined '||' need not short-circuit on false operands, so it stays one opaque disjunct.
+        return condition is BinaryExpressionSyntax binary && binary.IsKind(SyntaxKind.LogicalOrExpression) &&
+               model.GetOperation(binary) is Microsoft.CodeAnalysis.Operations.IBinaryOperation { OperatorMethod: null }
+            ? Disjuncts(binary.Left, model).Concat(Disjuncts(binary.Right, model))
+            : [condition];
+    }
+
+    internal static ExpressionSyntax Unwrap(ExpressionSyntax expression) =>
         expression is ParenthesizedExpressionSyntax parentheses ? Unwrap(parentheses.Expression) : expression;
 
-    private static bool WaitCompleted(StatementSyntax statement, ISymbol receiver, SemanticModel model)
+    private static bool WaitCompleted(StatementSyntax statement, TaskReceiverPath receiver, SemanticModel model)
     {
         if (statement is TryStatementSyntax attempt)
         {
@@ -163,7 +188,7 @@ internal static class CompletedTaskAccess
         }
         if (statement is not ExpressionStatementSyntax { Expression: InvocationExpressionSyntax invocation } ||
             invocation.Expression is not MemberAccessExpressionSyntax member ||
-            !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(member.Expression).Symbol, receiver) ||
+            !receiver.Matches(member.Expression, model) ||
             model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method)
             return false;
         // Void Wait() / Wait(CancellationToken) complete or throw. Timed waits return
@@ -181,7 +206,7 @@ internal static class CompletedTaskAccess
         _ => false
     };
 
-    private static bool ProvesCompletion(ExpressionSyntax expression, ISymbol receiver, SemanticModel model)
+    private static bool ProvesCompletion(ExpressionSyntax expression, TaskReceiverPath receiver, SemanticModel model)
     {
         return expression switch
         {
@@ -193,7 +218,7 @@ internal static class CompletedTaskAccess
         };
     }
 
-    private static bool BinaryProvesCompletion(BinaryExpressionSyntax binary, ISymbol receiver, SemanticModel model)
+    private static bool BinaryProvesCompletion(BinaryExpressionSyntax binary, TaskReceiverPath receiver, SemanticModel model)
     {
         // Either conjunct can prove completion, but both alternatives of an OR must.
         return binary.Kind() switch
@@ -206,21 +231,21 @@ internal static class CompletedTaskAccess
         };
     }
 
-    private static bool IsCompletionProperty(MemberAccessExpressionSyntax member, ISymbol receiver, SemanticModel model)
+    private static bool IsCompletionProperty(MemberAccessExpressionSyntax member, TaskReceiverPath receiver, SemanticModel model)
     {
         return TaskPropertyName(member, receiver, model) is "IsCompletedSuccessfully" or "IsCompleted";
     }
 
-    private static string? TaskPropertyName(MemberAccessExpressionSyntax member, ISymbol receiver, SemanticModel model)
+    private static string? TaskPropertyName(MemberAccessExpressionSyntax member, TaskReceiverPath receiver, SemanticModel model)
     {
-        if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(member.Expression).Symbol, receiver) ||
+        if (!receiver.Matches(member.Expression, model) ||
             model.GetSymbolInfo(member).Symbol is not IPropertySymbol property ||
             !TaskTypes.IsTaskLike(property.ContainingType))
             return null;
         return property.Name;
     }
 
-    private static bool HelperProvesCompletion(InvocationExpressionSyntax call, ISymbol receiver, SemanticModel model)
+    private static bool HelperProvesCompletion(InvocationExpressionSyntax call, TaskReceiverPath receiver, SemanticModel model)
     {
         if (model.GetSymbolInfo(call).Symbol is not IMethodSymbol method)
             return false;
@@ -229,7 +254,7 @@ internal static class CompletedTaskAccess
             definition.ReturnType.SpecialType != SpecialType.System_Boolean)
             return false;
         var argument = HelperArgument(call, method);
-        if (argument == null || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument).Symbol, receiver))
+        if (argument == null || !receiver.Matches(argument, model))
             return false;
         if (definition.DeclaringSyntaxReferences.Length != 1 ||
             definition.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax declaration)
@@ -260,11 +285,11 @@ internal static class CompletedTaskAccess
         var helperModel = model.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var parameter = helperModel.GetDeclaredSymbol(declaration.ParameterList.Parameters[0]);
         return parameter != null &&
-               !returned.DescendantNodesAndSelf().Any(node => WritesReceiver(node, parameter, helperModel)) &&
-               ProvesCompletion(returned, parameter, helperModel);
+               !returned.DescendantNodesAndSelf().Any(node => WritesReceiver(node, TaskReceiverPath.ForSymbol(parameter), helperModel)) &&
+               ProvesCompletion(returned, TaskReceiverPath.ForSymbol(parameter), helperModel);
     }
 
-    private static bool IsCompletedStatus(ExpressionSyntax left, ExpressionSyntax right, ISymbol receiver, SemanticModel model)
+    private static bool IsCompletedStatus(ExpressionSyntax left, ExpressionSyntax right, TaskReceiverPath receiver, SemanticModel model)
     {
         return left is MemberAccessExpressionSyntax status &&
                TaskPropertyName(status, receiver, model) == "Status" &&
@@ -273,7 +298,7 @@ internal static class CompletedTaskAccess
                field.Name is "RanToCompletion" or "Faulted" or "Canceled";
     }
 
-    private static bool WritesReceiver(SyntaxNode node, ISymbol receiver, SemanticModel model)
+    internal static bool WritesReceiver(SyntaxNode node, TaskReceiverPath receiver, SemanticModel model)
     {
         var target = node switch
         {
@@ -282,61 +307,46 @@ internal static class CompletedTaskAccess
             _ => null
         };
         return target != null && target.DescendantNodesAndSelf().Any(candidate =>
-            SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(candidate).Symbol, receiver));
+            receiver.Contains(model.GetSymbolInfo(candidate).Symbol));
     }
 
-    private static bool AwaitsWhenAll(
-        StatementSyntax statement,
-        ISymbol receiverSymbol,
-        SemanticModel semanticModel)
-    {
-        if (statement is not ExpressionStatementSyntax
-            {
-                Expression: AwaitExpressionSyntax
-                {
-                    Expression: InvocationExpressionSyntax invocation
-                }
-            } ||
-            !IsTaskCombinator(invocation, "WhenAll", semanticModel))
-        {
-            return false;
-        }
+    private static bool AwaitsWhenAll(StatementSyntax statement, TaskReceiverPath receiver, SemanticModel model) =>
+        statement is ExpressionStatementSyntax { Expression: var expression } &&
+        AwaitedCombinator(expression, "WhenAll", model) is { } invocation &&
+        invocation.ArgumentList.Arguments.Any(argument => receiver.Matches(argument.Expression, model));
 
-        return invocation.ArgumentList.Arguments.Any(argument =>
-            SymbolEqualityComparer.Default.Equals(
-                semanticModel.GetSymbolInfo(argument.Expression).Symbol,
-                receiverSymbol));
-    }
-
-    private static bool AssignsAwaitedWhenAny(
-        StatementSyntax statement,
-        ISymbol receiverSymbol,
-        SemanticModel semanticModel)
+    private static bool AssignsAwaitedWhenAny(StatementSyntax statement, TaskReceiverPath receiver, SemanticModel model)
     {
         if (statement is LocalDeclarationStatementSyntax localDeclaration)
         {
-            return localDeclaration.Declaration.Variables.Any(variable =>
-                SymbolEqualityComparer.Default.Equals(
-                    semanticModel.GetDeclaredSymbol(variable), receiverSymbol) &&
-                IsAwaitedWhenAny(variable.Initializer?.Value, semanticModel));
+            return receiver.IsSingle && localDeclaration.Declaration.Variables.Any(variable =>
+                SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(variable), receiver.Root) &&
+                AwaitedCombinator(variable.Initializer?.Value, "WhenAny", model) != null);
         }
 
-        return statement is ExpressionStatementSyntax
-        {
-            Expression: AssignmentExpressionSyntax assignment
-        } &&
-               SymbolEqualityComparer.Default.Equals(
-                   semanticModel.GetSymbolInfo(assignment.Left).Symbol, receiverSymbol) &&
-               IsAwaitedWhenAny(assignment.Right, semanticModel);
+        return statement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } &&
+               receiver.Matches(assignment.Left, model) &&
+               AwaitedCombinator(assignment.Right, "WhenAny", model) != null;
     }
 
-    private static bool IsAwaitedWhenAny(ExpressionSyntax? expression, SemanticModel semanticModel)
+    /// <summary>
+    /// The <c>Task.WhenAll</c>/<c>Task.WhenAny</c> call awaited by <paramref name="expression"/>.
+    /// <c>ConfigureAwait</c> changes only where the continuation runs, not which task is
+    /// awaited, so a configured combinator still proves its inputs complete.
+    /// </summary>
+    internal static InvocationExpressionSyntax? AwaitedCombinator(
+        ExpressionSyntax? expression, string methodName, SemanticModel model)
     {
-        return expression is AwaitExpressionSyntax
-        {
-            Expression: InvocationExpressionSyntax invocation
-        } &&
-               IsTaskCombinator(invocation, "WhenAny", semanticModel);
+        if (expression is not AwaitExpressionSyntax awaited)
+            return null;
+        var operand = Unwrap(awaited.Expression);
+        if (operand is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax configure } call &&
+            model.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: "ConfigureAwait" } method &&
+            method.ContainingType.OriginalDefinition.ToDisplayString() is
+                "System.Threading.Tasks.Task" or "System.Threading.Tasks.Task<TResult>")
+            operand = Unwrap(configure.Expression);
+        return operand is InvocationExpressionSyntax invocation && IsTaskCombinator(invocation, methodName, model)
+            ? invocation : null;
     }
 
     private static bool IsTaskCombinator(
@@ -349,28 +359,8 @@ internal static class CompletedTaskAccess
                method.ContainingType.ToDisplayString() == "System.Threading.Tasks.Task";
     }
 
-    private static bool WritesSymbol(
-        StatementSyntax statement,
-        ISymbol receiverSymbol,
-        SemanticModel semanticModel)
-    {
-        if (statement.DescendantNodesAndSelf().OfType<VariableDeclaratorSyntax>().Any(variable =>
-                SymbolEqualityComparer.Default.Equals(
-                    semanticModel.GetDeclaredSymbol(variable), receiverSymbol)))
-        {
-            return true;
-        }
-
-        if (statement.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>().Any(assignment =>
-                SymbolEqualityComparer.Default.Equals(
-                    semanticModel.GetSymbolInfo(assignment.Left).Symbol, receiverSymbol)))
-        {
-            return true;
-        }
-
-        return statement.DescendantNodesAndSelf().OfType<ArgumentSyntax>().Any(argument =>
-            !argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) &&
-            SymbolEqualityComparer.Default.Equals(
-                semanticModel.GetSymbolInfo(argument.Expression).Symbol, receiverSymbol));
-    }
+    private static bool WritesSymbol(StatementSyntax statement, TaskReceiverPath receiver, SemanticModel model) =>
+        statement.DescendantNodesAndSelf().Any(node =>
+            (node is VariableDeclaratorSyntax variable && receiver.Contains(model.GetDeclaredSymbol(variable))) ||
+            WritesReceiver(node, receiver, model));
 }

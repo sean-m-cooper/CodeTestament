@@ -8,6 +8,10 @@ cannot activate either penalty. CancellationInputRecognition recognizes forwarde
 token-bearing context parameters. Review leads remain in evidence with classification
 reasons and excluded scoring effects. See the [policy and limitations](../../../shared/scorecard-schema/performance-async-policy.md).
 
+TaskReceiverPath lets completion proofs follow member chains whose links cannot change
+(locals, parameters, readonly fields, get-only/init-only auto-properties). CompletedTaskCollection
+proves element reads after an awaited WhenAll over a materialized local collection or its
+member projection, provided nothing else touches the collection before the read.
 CompletedTaskReturn separately proves direct completed factories and non-dispatchable
 source helpers whose normal returns all produce completed tasks. Ternary guards preserve
 branch and receiver identity. SynchronousBoundaryContext owns property/method contracts

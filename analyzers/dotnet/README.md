@@ -265,9 +265,23 @@ grouped by reason, and whether the raw count alone would have triggered a findin
 `unboundedWhenAll` is reported only when the analyzer can see a deferred task-producing projection over a source whose cardinality is not bounded at the call site. Passing an already-created task collection to `Task.WhenAll` is not itself treated as creating concurrency. Constructor-materialized strategy sets and fixed inline collections are treated as startup- or author-bounded.
 
 Accessing `.Result`, `.Wait()`, or `.GetAwaiter().GetResult()` is not reported when the
-same task symbol is provably complete after a dominating `await Task.WhenAll(...)` in
-the same block. A task returned by `await Task.WhenAny(...)` is also known complete;
+same task receiver is provably complete after a dominating `await Task.WhenAll(...)` in
+the same block, with or without `.ConfigureAwait(...)`, including reads inside a braceless
+`if`/`else` branch. A task returned by `await Task.WhenAny(...)` is also known complete;
 merely being passed into `WhenAny` is not sufficient.
+
+A receiver can be a local, a parameter, a readonly field, a get-only or init-only
+auto-property, or a member chain of those (`view.Run.Task`). Settable, computed and
+overridable properties are not trusted. An early exit such as
+`if (view == null || !view.Run.Task.IsCompletedSuccessfully) return ...;` proves the
+later read when its branch ends in `return` or `throw`.
+
+After `await Task.WhenAll(X)` or `await Task.WhenAll(X.Select(p => p.Task))`, reads of
+the same member through an eager LINQ lambda over `X` (`X.ToDictionary(t => t.Name,
+t => t.Task.Result)`) or a `foreach` over `X`, including a deconstructed tuple element,
+are not reported. `X` must be a local `List<T>` or array that no other statement,
+lambda or local function touches between the await and the read; lazy sequences can
+create new tasks when re-enumerated and are not trusted.
 
 ASP.NET Core middleware entry points are exempt from `missingCancellationToken` when
 their symbols match conventional middleware (`Invoke`/`InvokeAsync` on a `*Middleware`
