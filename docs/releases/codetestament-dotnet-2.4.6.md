@@ -43,5 +43,5 @@ baselines with the same analyzer version for both revisions.
 dotnet tool update --global CodeTestament.Scorecard --version 2.4.6
 ```
 
-The CodeTestament plugin still selects 2.4.5 by default until a plugin release adopts
-2.4.6. Exact repository pins must be updated separately.
+CodeTestament plugin 0.4.3 selects 2.4.6 by default. Update the plugin and
+reload the host; exact repository pins must be updated separately.
