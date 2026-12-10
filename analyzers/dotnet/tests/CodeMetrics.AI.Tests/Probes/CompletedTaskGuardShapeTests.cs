@@ -202,6 +202,27 @@ public sealed class CompletedTaskGuardShapeTests
         }
         """, true);
 
+    [Theory]
+    // A derived list declared as List<T> runs its own constructor, which can publish 'this'.
+    [InlineData("List<Task<int>> tasks = new SharedTasks(Run());", "SharedTasks.Latest[0] = pending;", true)]
+    [InlineData("List<Task<int>> tasks = new SharedTasks(Run());", "", true)]
+    // The framework List<T>, created explicitly, target-typed or as a collection expression.
+    [InlineData("List<Task<int>> tasks = new List<Task<int>> { Run() };", "", false)]
+    [InlineData("List<Task<int>> tasks = new() { Run() };", "", false)]
+    [InlineData("List<Task<int>> tasks = [Run(), Run()];", "", false)]
+    public void ConstructedListType(string declaration, string between, bool blocking) => Check($$"""
+        async Task M(Task<int> pending) {
+            {{declaration}}
+            await Task.WhenAll(tasks);
+            {{between}}
+            var total = tasks.Sum(t => t.Result);
+        }
+        sealed class SharedTasks : List<Task<int>> {
+            public static SharedTasks Latest = null!;
+            public SharedTasks(Task<int> task) { Add(task); Latest = this; }
+        }
+        """, blocking);
+
     [Fact]
     public void InPlaceCollectionUsesBeforeTheAwait_StayRecognized() => Check("""
         async Task M() {

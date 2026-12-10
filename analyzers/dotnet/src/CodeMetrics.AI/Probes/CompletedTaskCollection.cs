@@ -174,8 +174,7 @@ internal static class CompletedTaskCollection
         collection = null!;
         if (CompletedTaskAccess.Unwrap(expression) is not IdentifierNameSyntax name ||
             model.GetSymbolInfo(name).Symbol is not ILocalSymbol local ||
-            !(local.Type is IArrayTypeSymbol ||
-              local.Type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>") ||
+            !(local.Type is IArrayTypeSymbol || IsFrameworkList(local.Type)) ||
             local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax
             {
                 Initializer.Value: var initializer
@@ -185,15 +184,26 @@ internal static class CompletedTaskCollection
         return true;
     }
 
-    /// <summary>A collection created by its declaration, so no other reference can already hold it.</summary>
+    /// <summary>
+    /// A collection created by its declaration, so no other reference can already hold it. An
+    /// object creation must construct exactly the framework List&lt;T&gt;: a derived list declared
+    /// as List&lt;T&gt; runs its own constructor, which can publish 'this'.
+    /// </summary>
     private static bool IsFreshCollection(ExpressionSyntax initializer, SemanticModel model) =>
         CompletedTaskAccess.Unwrap(initializer) switch
         {
-            BaseObjectCreationExpressionSyntax or ArrayCreationExpressionSyntax or
-                ImplicitArrayCreationExpressionSyntax or CollectionExpressionSyntax => true,
+            BaseObjectCreationExpressionSyntax creation =>
+                model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor &&
+                IsFrameworkList(constructor.ContainingType),
+            ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax or CollectionExpressionSyntax => true,
             InvocationExpressionSyntax call => IsEnumerableMethod(call, model, "ToList", "ToArray"),
             _ => false
         };
+
+    /// <summary>System.Collections.Generic.List&lt;T&gt; from the framework, not a derived or same-named source type.</summary>
+    private static bool IsFrameworkList(ITypeSymbol type) =>
+        type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>" &&
+        type.Locations.All(location => location.IsInMetadata);
 
     /// <summary>
     /// The lambda's parameter is a source element: the delegate is <c>(TSource)</c> or
@@ -310,8 +320,7 @@ internal static class CompletedTaskCollection
             return false;
         var type = symbol.ContainingType;
         return type.SpecialType == SpecialType.System_Array ? InPlaceArrayMembers.Contains(symbol.Name) :
-            type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>" &&
-            InPlaceListMembers.Contains(symbol.Name);
+            IsFrameworkList(type) && InPlaceListMembers.Contains(symbol.Name);
     }
 
     private static bool EntersFromBody(SyntaxNode access, SyntaxNode body) =>
