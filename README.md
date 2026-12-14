@@ -130,10 +130,10 @@ Analyzers now emit schema v3; see the [migration guide](shared/scorecard-schema/
 
 [MIT](LICENSE)
 
-## Rust development candidate
+## Rust support
 
 Rust adapter 0.1.0 supports Cargo crates/workspaces with nine scoped scoring policies.
-Build the npm 0.8.0 candidate locally; published defaults remain unchanged. See the
+Rust ships in npm `codetestament@0.8.0`. See the
 [Rust guide](analyzers/rust/README.md) and [scoring policy](analyzers/rust/SCORING.md).
 The bundled syn/WASM parser does not build target code or expand procedural macros.
 Optional RustSec dependency assessment requires cargo-audit.

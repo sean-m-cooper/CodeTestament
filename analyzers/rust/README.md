@@ -1,7 +1,10 @@
 # CodeTestament Rust
 
-Rust adapter 0.1.0 is a development candidate bundled in npm 0.8.0. Neither is
-published yet. Existing published defaults are unchanged.
+Rust adapter 0.1.0 is bundled in npm `codetestament@0.8.0`.
+
+```sh
+npm exec --yes --package=codetestament@0.8.0 -- codetestament-rust --project Cargo.toml --scorecard-output evidence.json
+```
 
 `codetestament-rust --project Cargo.toml --scorecard-output new-evidence.json`
 analyzes a crate or workspace. Requires Node 20+ and Cargo supporting the target
