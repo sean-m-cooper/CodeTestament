@@ -2,6 +2,9 @@
 
 Requires Node.js 20+ with npm for the shared evidence tooling. .NET analysis additionally requires the .NET 10 SDK plus SDKs/workloads required by the target project. Restore the selected .NET entry point before analysis using its repository's normal restore procedure. JavaScript analysis does not run the target package's scripts. Python additionally requires Python 3.12; read [python.md](python.md).
 
+Rust requires Cargo for offline metadata discovery; read [rust.md](rust.md).
+The bundled WASM parser does not build target code or expand procedural macros.
+
 Resolve `<skill>` to this skill directory and `<repo>` to the audited repository. Use argument arrays or normal shell quoting for paths with spaces.
 
 ```sh
@@ -10,9 +13,10 @@ node <skill>/scripts/run-scorecard.mjs --repo <repo> --entry-point App.sln
 node <skill>/scripts/run-scorecard.mjs --repo <repo> --entry-point App.slnx
 node <skill>/scripts/run-scorecard.mjs --repo <repo> --entry-point src/App/App.csproj --configuration Release
 node <skill>/scripts/run-scorecard.mjs --repo <repo> --entry-point packages/ui/package.json
+node <skill>/scripts/run-scorecard.mjs --repo <repo> --entry-point Cargo.toml
 ```
 
-With no entry point, the helper runs each unambiguous detected ecosystem. `--ecosystem dotnet`, `--ecosystem javascript-typescript`, or `--ecosystem python` restricts detection. Discovery searches nested layouts, skips build/dependency outputs and other Git repositories, and stops below a containing entry point for that ecosystem. A root `package.json` is a package/workspace boundary; independently nested packages outside its workspace need an explicit run. Pass an explicit entry point for layouts discovery cannot distinguish.
+With no entry point, the helper runs each unambiguous detected ecosystem. `--ecosystem dotnet`, `--ecosystem javascript-typescript`, `--ecosystem python`, or `--ecosystem rust` restricts detection. Discovery searches nested layouts, skips build/dependency outputs and other Git repositories, and stops below a containing entry point for that ecosystem. A root `package.json` is a package/workspace boundary; independently nested packages outside its workspace need an explicit run. A root Cargo.toml selects its workspace members; an explicit member manifest selects that crate. Pass an explicit entry point for layouts discovery cannot distinguish.
 
 A `.csproj` run scores that project only, with project references loaded for semantic resolution. A solution run scores its production projects. The .NET analyzer excludes source outside the entry point's directory. Findings use `subject.root` as their path base, which may differ from the audited subdirectory.
 
@@ -70,21 +74,21 @@ Comparison/gates run in CodeTestament's shared evidence CLI. Preserve the origin
 
 ## Dependency evidence and coordinated development
 
-Stable 0.7.0 includes local npm v2/v3 and pnpm v9 lockfile inventory by default. `--dependency-metadata` opts the JS/TS run into bounded public npm registry and advisory queries. It does not install target dependencies or run their scripts. pnpm v9 support includes catalogs, aliases, workspace links, peer snapshots, and selection of the project graph from a two-document lockfile. Environment/config tooling is explicitly excluded. Integrity-only pnpm records do not establish registry provenance. Non-public/unknown sources are not queried; credentials and repository npm configuration are not loaded. Missing metadata stays unavailable. In 0.7.0, complete inventory and successful requested metadata enable Dependency Management scoring; 0.6.x keeps this evidence unscored. For JS/TS dependency metadata, use `--dependency-metadata` with the default 0.7.0 package in an unpinned project. Stable 0.5.x lacks this probe. Offline and metadata-enabled configurations require separate compatible baselines.
+Stable 0.7.0 includes local npm v2/v3 and pnpm v9 lockfile inventory by default. `--dependency-metadata` opts the JS/TS run into bounded public npm registry and advisory queries. It does not install target dependencies or run their scripts. pnpm v9 support includes catalogs, aliases, workspace links, peer snapshots, and selection of the project graph from a two-document lockfile. Environment/config tooling is explicitly excluded. Integrity-only pnpm records do not establish registry provenance. Non-public/unknown sources are not queried; credentials and repository npm configuration are not loaded. Missing metadata stays unavailable. In 0.7.0, complete inventory and successful requested metadata enable Dependency Management scoring; 0.6.x keeps this evidence unscored. For JS/TS dependency metadata, use `--dependency-metadata` with the default 0.8.0 package in an unpinned project. Stable 0.5.x lacks this probe. Offline and metadata-enabled configurations require separate compatible baselines.
 
 ```sh
-node <skill>/scripts/run-scorecard.mjs --repo <repo> --entry-point App.csproj --skip-dependency-probe --npm-package /path/codetestament-0.7.0.tgz --dotnet-package /path/CodeTestament.Scorecard.2.4.6.nupkg --cache /path/test-cache
+node <skill>/scripts/run-scorecard.mjs --repo <repo> --entry-point App.csproj --skip-dependency-probe --npm-package /path/codetestament-0.8.0.tgz --dotnet-package /path/CodeTestament.Scorecard.2.4.6.nupkg --cache /path/test-cache
 ```
 
 Local packages must match the selected name, version and commands. A local archive overrides the artifact source, not the selected package identity. The local NuGet override uses only that archive's isolated package source and caches. Never fall back to a published package with the same version when testing a local build.
 
 ## Package selection and CodeTestament migration
 
-Use `--npm-tool <package@exact-version>` and `--dotnet-tool <package@exact-version>` to select a tested installation explicitly. A conflicting repository pin still stops the run; the helper never overrides it silently. The defaults select `codetestament@0.7.0` for JS/TS, `codetestament@0.7.0` for Python, and `CodeTestament.Scorecard@2.4.6` for .NET. No selector or local archive is required. `analyzers.dotnet.sourceRevision` and `analyzers.javascript-typescript.sourceRevision` record their release commits; `source` records the shared npm release commit; `legacyFixtureSource` preserves the old producer used in compatibility CI. `localMigration` is a historical validation record.
+Use `--npm-tool <package@exact-version>` and `--dotnet-tool <package@exact-version>` to select a tested installation explicitly. A conflicting repository pin still stops the run; the helper never overrides it silently. The defaults select `codetestament@0.8.0` for JS/TS, `codetestament@0.8.0` for Python and Rust, and `CodeTestament.Scorecard@2.4.6` for .NET. No selector or local archive is required. `analyzers.dotnet.sourceRevision` and `analyzers.javascript-typescript.sourceRevision` record their release commits; `source` records the shared npm release commit; `legacyFixtureSource` preserves the old producer used in compatibility CI. `localMigration` is a historical validation record.
 
 ```sh
 node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python
-node <skill>/scripts/run-scorecard.mjs --repo <repo> --npm-tool codetestament@0.7.0 --npm-package /path/codetestament-0.7.0.tgz --dotnet-tool CodeTestament.Scorecard@2.4.6 --dotnet-package /path/CodeTestament.Scorecard.2.4.6.nupkg
+node <skill>/scripts/run-scorecard.mjs --repo <repo> --npm-tool codetestament@0.8.0 --npm-package /path/codetestament-0.8.0.tgz --dotnet-tool CodeTestament.Scorecard@2.4.6 --dotnet-package /path/CodeTestament.Scorecard.2.4.6.nupkg
 ```
 
 The second command demonstrates optional local archives for every unambiguous discovered ecosystem. Exact supported repository pins take precedence over defaults. The canonical CodeTestament reader validates both brands, with exact tool-name enforcement in the helper and `--expected-name` in the reader.
@@ -97,7 +101,7 @@ Keep the old pin and baseline for rollback. Changing brand or tool version remai
 
 Integration CI builds the current checkout and exact `legacyFixtureSource` revision on Windows and Linux. It tests the explicitly selected current package, cross-brand cache isolation, legacy exact pins, and the older 0.2.0 JS producer with the current reader. Local archive tests do not establish registry installation.
 
-Separate published-package tests install defaults from public registries into empty caches with no archive or selection flags, then validate all three ecosystems and Python scoring boundaries. Canonical schemas and v2 examples come from the npm package, not copies in this skill. Release and verify exact packages before changing defaults; update the source revision and package records together.
+Separate published-package tests install defaults from public registries into empty caches with no archive or selection flags, then validate all four ecosystems and Python scoring boundaries. Canonical schemas and v2 examples come from the npm package, not copies in this skill. Release and verify exact packages before changing defaults; update the source revision and package records together.
 
 ## Run identity
 

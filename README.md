@@ -55,7 +55,7 @@ remain honored; unpinned runs use the verified CodeTestament packages.
 | .NET / C# | `analyzers/dotnet` | `CodeTestament.Scorecard@2.4.3` NuGet global tool | Available |
 | JavaScript / TypeScript / React | `analyzers/javascript-typescript` | `codetestament@0.7.0` npm package | Nine scoped dimensions; scores uncalibrated |
 | Python | `analyzers/python` | `codetestament-python` in `codetestament@0.7.0`; Python 3.12 required | Partial assessment: Method Complexity and Async/Blocking Usage scoring; other evidence unscored |
-| Rust | `analyzers/rust` | `codetestament-rust` in local npm 0.8.0 candidate; Cargo required | Nine scoped dimensions; unpublished, uncalibrated |
+| Rust | `analyzers/rust` | `codetestament-rust` in npm 0.8.0; Cargo required | Nine scoped dimensions; uncalibrated |
 
 ## Shared Contract
 
@@ -138,4 +138,4 @@ Rust ships in npm `codetestament@0.8.0`. See the
 The bundled syn/WASM parser does not build target code or expand procedural macros.
 Optional RustSec dependency assessment requires cargo-audit.
 The [local validation record](docs/validation/rust-0.1.0.md) includes installed-package
-checks, Serde/Tokio scorecards and a command for running the local candidate.
+checks, Serde/Tokio scorecards and a local and published invocation guidance.

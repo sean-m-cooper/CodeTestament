@@ -11,11 +11,11 @@ The analyzer owns deterministic analysis, schemas, scores, comparison, gates and
 
 ## Generate evidence
 
-Published defaults are `codetestament@0.7.0` for JS/TS, `codetestament@0.7.0` for Python (adapter `0.15.0`), and `CodeTestament.Scorecard@2.4.6` for .NET. Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for exact repository pins, local archives, and historical imports. A new brand does not change scores or authorize rewriting baselines. CMAI codes and existing annotations remain valid.
+Published defaults are `codetestament@0.8.0` for JS/TS, `codetestament@0.8.0` for Python (adapter `0.15.0`) and Rust (adapter `0.1.0`), and `CodeTestament.Scorecard@2.4.6` for .NET. Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for exact repository pins, local archives, and historical imports. A new brand does not change scores or authorize rewriting baselines. CMAI codes and existing annotations remain valid.
 
 Use [bootstrap.md](bootstrap.md) and `scripts/run-scorecard.mjs`. The helper discovers nested entry points, honors compatible exact repository pins, installs isolated tested tools, generates fresh evidence and validates it with CodeTestament's packaged schemas. The supported schemas and tested versions live in [compatibility.json](compatibility.json). Never automatically upgrade to `latest` or change a repository pin.
 
-- Honor a requested `.sln`, `.slnx`, `.csproj`, `package.json`, `pyproject.toml`, `Cargo.toml`, ecosystem, configuration or tsconfig. Otherwise discover `dotnet`, `javascript-typescript`, `python`, and `rust`. Python also accepts an explicitly selected directory or `.py` file. A containing solution/workspace/manifest takes precedence over its children. Resolve ambiguous candidates with the user before analysis. Python ships in the stable npm package; follow [python.md](python.md) before running it. Rust requires the local candidate described in [rust.md](rust.md).
+- Honor a requested `.sln`, `.slnx`, `.csproj`, `package.json`, `pyproject.toml`, `Cargo.toml`, ecosystem, configuration or tsconfig. Otherwise discover `dotnet`, `javascript-typescript`, `python`, and `rust`. Python also accepts an explicitly selected directory or `.py` file. A containing solution/workspace/manifest takes precedence over its children. Resolve ambiguous candidates with the user before analysis. Python ships in the stable npm package; follow [python.md](python.md) before running it. Follow [rust.md](rust.md) for Cargo prerequisites and Rust scoring scope.
 - For large solutions, use the helper's `--timeout-seconds` option and streamed progress. Do not copy the runner or change the analyzer's working directory to bypass SDK selection. Report build-configuration exclusions and test/framework population policies from the current evidence.
 - Produce separate scorecards for each selected ecosystem. No supported entry point means a qualitative-only audit; state the missing deterministic coverage.
 - Read the current helper result and its `artifacts.inspection` path. Runs live under `<repo>/.scorecard/<ecosystem>/runs/<run-id>/`; `latest.json` records the latest attempt, including failure. Old root-level `evidence.json` and CSV files are not fresh evidence.
@@ -72,7 +72,7 @@ Display `performanceAsync` as **Async/Blocking Usage**. It evaluates asynchronou
 
 ## JavaScript/TypeScript evidence
 
-For the 0.7.0 nine-dimension ruleset, read [JS/TS scoring and reporting](javascript-typescript.md). Preserve version-specific behavior: the following historical constraints describe 0.4.0 through 0.6.x unless stated otherwise.
+For the 0.7.0/0.8.0 nine-dimension ruleset, read [JS/TS scoring and reporting](javascript-typescript.md). Preserve version-specific behavior: the following historical constraints describe 0.4.0 through 0.6.x unless stated otherwise.
 
 When `dependencyManagement.dependencyInventory` is present, report npm or pnpm lockfile coverage and its gaps. Count grouped package/version/source identities separately from installation/snapshot locations and workspace uses; distinguish direct/transitive and production/development/optional/peer paths. pnpm peer variants retain their contexts without becoming separate package/version counts; catalog uses retain both the declaration and `resolvedRange`. For two-document pnpm locks, `projectDocument: 2` selects the project graph and `environmentDocument: excluded` means package-manager/config tooling was outside scope. Inventory `complete` describes the supported lockfile graph, not an installed or runtime-verified application. Unsupported managers/formats, stale locks, missing versions, and private/other sources are assessment gaps, not quality deductions. Integrity-only pnpm records do not establish public-registry provenance; unavailable registry observations must not become zero vulnerabilities.
 
@@ -92,7 +92,7 @@ In 0.6.x and earlier, `architecture.dependencyGraph` is unscored. Report selecte
 
 ## Rust evidence
 
-For Cargo.toml crates/workspaces, read [Rust setup, scoring and reporting](rust.md). Rust is a local npm 0.8.0 candidate until published. Preserve unavailable dimensions, macro/cfg limits and the actual scored count.
+For Cargo.toml crates/workspaces, read [Rust setup, scoring and reporting](rust.md). Rust adapter 0.1.0 ships in npm 0.8.0. Preserve unavailable dimensions, macro/cfg limits and the actual scored count.
 
 ## Python scores and review evidence
 

@@ -43,6 +43,7 @@ def optional_feature():
   const runner = fileURLToPath(new URL('../run-scorecard.mjs', import.meta.url));
   const child = spawnSync(process.execPath, [runner, '--repo', root, '--ecosystem', 'python', '--cache', cache], {
     encoding: 'utf8', windowsHide: true, timeout: 170_000,
+    env: { ...process.env, npm_config_cache: path.join(output, 'npm-download-cache'), npm_config_prefer_online: 'true' },
   });
   fs.writeFileSync(path.join(output, 'helper.stdout.json'), child.stdout ?? '');
   fs.writeFileSync(path.join(output, 'helper.stderr.log'), child.stderr ?? '');

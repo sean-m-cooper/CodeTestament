@@ -111,3 +111,31 @@ Add `--entry-point path/to/Cargo.toml` for a selected member. Add
 `--dependency-metadata` only for a connected RustSec assessment with cargo-audit
 installed and an existing supported lockfile. Published package defaults remain
 .NET 2.4.5 and npm 0.7.0 until a separate verified release/default promotion.
+
+## Release verification — 2026-12-14
+
+The development record above is historical. Rust support was merged in
+[PR #35](https://github.com/sean-m-cooper/CodeTestament/pull/35) after the Windows/Linux
+CI and package-contract matrices passed. Release tag `js-v0.8.0` identifies commit
+`b59a20a7ac2518648ae150101eb7fe788a0db88e`, including current .NET 2.4.6 defaults.
+The [npm publishing workflow](https://github.com/sean-m-cooper/CodeTestament/actions/runs/49399580159)
+passed and verified `codetestament@0.8.0` on the `latest` channel.
+
+Empty-cache registry verification subsequently passed for .NET 2.4.6, JS/TS 0.8.0,
+Python adapter 0.15.0 and Rust adapter 0.1.0. All four produced complete, fresh,
+canonically validated evidence under audit `369d8a60-ce26-4f72-832c-0965fac8db55`.
+Rust produced nine scored dimensions without creating Cargo.lock or target output;
+its run ID was `064a6ad9-56bb-4fdd-a465-9c3acdce8272`. The relocated JS/TS baseline
+remained compatible. A separate Python check verified two scored dimensions and
+unscored Error Handling under run `26b433cf-f59a-4782-a5bc-af8af36daafe`.
+
+The Python-only check initially encountered stale npm metadata. Its test now
+isolates npm's download cache as well as the tool cache, and the fresh rerun passed.
+Published tarball integrity:
+`sha512-DFZqwhSPjZDXNEM9FYJBjpRw8igFqtuskV7VVbBWkClhP4VgmEFYaavrCEURAFJ9l4fGIbNH6R2WvtEYgJKCKQ==`.
+
+A fresh cargo-audit 0.23.0 query reported zero advisories and no warnings for the
+collector lock graph, using RustSec database commit
+`65a1036c9f9dd0462391d097dc7c0933d33e7e65`. This remains a time-bound observation.
+Plugin 0.5.0 promotes the verified npm release for JS/TS, Python and Rust while
+preserving .NET 2.4.6 and all supported exact historical pins.

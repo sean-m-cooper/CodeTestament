@@ -1,4 +1,4 @@
-# JS/TS nine-dimension policy (0.7.0)
+# JS/TS nine-dimension policy (0.7.0 / 0.8.0)
 
 Use this guidance when the evidence ruleset is
 `javascript-typescript-2026-11-24-nine-dimensions`. Older evidence retains its
