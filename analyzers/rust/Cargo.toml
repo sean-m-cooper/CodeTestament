@@ -1,0 +1,16 @@
+[package]
+name = "codetestament-rust-facts"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "Syntax-only Rust source measurements for CodeTestament"
+
+[dependencies]
+syn = { version = "=2.0.110", features = ["full", "visit", "extra-traits"] }
+proc-macro2 = { version = "=1.0.103", features = ["span-locations"] }
+quote = "=1.0.42"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.157"
+toml = "=0.8.23"
+semver = "=1.0.27"

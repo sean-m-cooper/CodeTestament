@@ -14,9 +14,9 @@ test('published CodeTestament defaults agree with compatibility metadata', () =>
   for (const ecosystem of Object.keys(compatibility.analyzers)) {
     const record = defaultInstallation({}, compatibility, ecosystem === 'dotnet' ? 'dotnet' : 'npm', ecosystem);
     assert.equal(record.tools[ecosystem].version, compatibility.analyzers[ecosystem].preferredVersion);
-    assert.equal(record.requiresLocalPackage, false);
+    assert.equal(record.requiresLocalPackage, ecosystem === 'rust');
   }
-  assert.deepEqual(compatibility.installations.npm.filter(record => record.package === "codetestament" && record.requiresLocalPackage).map(record => record.version), []);
+  assert.deepEqual(compatibility.installations.npm.filter(record => record.package === "codetestament" && record.requiresLocalPackage).map(record => record.version), ["0.8.0"]);
 });
 
 test('selects exact package records and rejects ambiguous or conflicting repository pins', t => {

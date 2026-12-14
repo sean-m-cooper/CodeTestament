@@ -20,7 +20,10 @@ try {
   run([npm, 'install', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', path.join(temporary, packed.filename)], install);
   const manifest = JSON.parse(fs.readFileSync(path.join(install, 'node_modules/codetestament/package.json'), 'utf8'));
   assert.equal(manifest.name, 'codetestament');
-  assert.deepEqual(Object.keys(manifest.bin).sort(), ['codetestament', 'codetestament-evidence', 'codetestament-python', 'codetestament-python-collect']);
+  assert.deepEqual(Object.keys(manifest.bin).sort(), ['codetestament', 'codetestament-evidence', 'codetestament-python', 'codetestament-python-collect', 'codetestament-rust']);
+  for (const file of ['codetestament-rust-facts.wasm','SCORING.md','Cargo.lock','THIRD_PARTY_LICENSES.md'])
+    assert.ok(fs.existsSync(path.join(install,'node_modules/codetestament/dist/rust',file)), 'Missing Rust package artifact: ' + file);
+  assert.equal(run([path.join(install,'node_modules/codetestament/dist/rust-cli.js'),'--version'], install).trim(),'0.1.0');
   for (const name of Object.keys(manifest.bin))
     assert.ok(fs.existsSync(path.join(install, 'node_modules/.bin', name + (process.platform === 'win32' ? '.cmd' : ''))));
   const fixture = path.join(temporary, 'fixture'); fs.mkdirSync(fixture);

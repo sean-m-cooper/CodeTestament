@@ -6,6 +6,7 @@ import addFormats from "ajv-formats";
 import type { Evidence, Finding } from "./evidence.js";
 import { dimensionKeys } from "./scorecard-contract.js";
 import { validatePythonEvidence, supportsPythonComparison } from "./python-evidence.js";
+import { validateRustEvidence } from "./rust-analyzer.js";
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 (addFormats as unknown as (instance: Ajv2020) => void)(ajv);
@@ -16,6 +17,7 @@ export function validateEvidence(value: unknown): asserts value is Evidence {
   if (!validator(value)) throw new Error("Invalid evidence: " + ajv.errorsText(validator.errors));
   const evidence = value as Evidence;
   validatePythonEvidence(evidence);
+  validateRustEvidence(evidence);
   if (evidence.filters.analyzedUnits > evidence.filters.totalUnits) throw new Error("Analyzed units exceed total units.");
   const ids = findings(evidence).map(finding => finding.fingerprint);
   if (new Set(ids).size !== ids.length) throw new Error("Duplicate finding fingerprints.");

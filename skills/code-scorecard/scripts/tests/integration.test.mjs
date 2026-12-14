@@ -11,7 +11,7 @@ import { installTools, readJson } from '../runtime.mjs';
 const runner = fileURLToPath(new URL('../run-scorecard.mjs', import.meta.url));
 const currentTool = process.env.SCORECARD_TEST_NPM_TOOL ?? compatibility.defaults.npm;
 const currentVersion = currentTool.split('@')[1];
-const nineDimensions = currentVersion === '0.7.0';
+const nineDimensions = ['0.7.0', '0.8.0'].includes(currentVersion);
 const npmPackage = process.env.SCORECARD_NPM_PACKAGE;
 const dotnetPackage = process.env.SCORECARD_DOTNET_PACKAGE;
 

@@ -95,7 +95,7 @@ async function cachedInstall(directory, record, archive, setup, verify) {
 async function installNpm(cache, record, archive) {
   const directory = cacheLocation(cache, 'npm', record, archive);
   const packageRoot = path.join(directory, 'node_modules', record.package);
-  const files = { 'javascript-typescript': 'cli.js', evidence: 'evidence-cli.js', python: 'python-cli.js' };
+  const files = { 'javascript-typescript': 'cli.js', evidence: 'evidence-cli.js', python: 'python-cli.js', rust: 'rust-cli.js' };
   const identity = await cachedInstall(directory, record, archive, async () => {
     writeJson(path.join(directory, 'package.json'), { private: true });
     await requireSuccess(process.execPath, [npmCli(), 'install', '--prefix', directory, '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact',
@@ -112,7 +112,7 @@ async function installNpm(cache, record, archive) {
     }
   });
   return { packageRoot, identity, js: path.join(packageRoot, 'dist/cli.js'), python: path.join(packageRoot, 'dist/python-cli.js'),
-    evidence: path.join(packageRoot, 'dist/evidence-cli.js'), expectedNameOption: record.expectedNameOption };
+    rust: path.join(packageRoot, 'dist/rust-cli.js'), evidence: path.join(packageRoot, 'dist/evidence-cli.js'), expectedNameOption: record.expectedNameOption };
 }
 function capture(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 60_000 });

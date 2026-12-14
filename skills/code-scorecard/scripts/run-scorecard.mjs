@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +11,7 @@ import { readPackagedRuleCatalog } from './rule-catalog.mjs';
 import { selectInstallation, assertEvidenceIdentity } from './package-selection.mjs';
 
 export const compatibility = readJson(new URL('../compatibility.json', import.meta.url));
-const excluded = new Set(['.git', '.scorecard', '.worktrees', 'node_modules', 'bin', 'obj', 'dist', 'build', 'vendor', '.next', 'coverage', '.venv', 'venv', 'TestResults', 'fixtures', '__fixtures__', 'testdata']);
+const excluded = new Set(['.git', '.scorecard', '.worktrees', 'node_modules', 'bin', 'obj', 'dist', 'build', 'vendor', '.next', 'coverage', '.venv', 'venv', 'TestResults', 'fixtures', '__fixtures__', 'testdata', 'target']);
 const ecosystems = Object.keys(compatibility.analyzers);
 const within = (root, file) => { const relative = path.relative(root, file); return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep); };
 
@@ -20,7 +22,7 @@ export function discover(root, ecosystem) {
     const files = entries.filter(entry => entry.isFile()).map(entry => path.join(directory, entry.name));
     const solutions = files.filter(file => /\.slnx?$/i.test(file));
     const candidates = ecosystem === 'dotnet' ? (solutions.length ? solutions : files.filter(file => /\.csproj$/i.test(file)))
-      : files.filter(file => path.basename(file) === (ecosystem === 'python' ? 'pyproject.toml' : 'package.json'));
+      : files.filter(file => path.basename(file) === (ecosystem === 'python' ? 'pyproject.toml' : ecosystem === 'rust' ? 'Cargo.toml' : 'package.json'));
     if (candidates.length) return candidates;
     return entries.filter(entry => entry.isDirectory() && !excluded.has(entry.name) && !fs.existsSync(path.join(directory, entry.name, '.git')))
       .flatMap(entry => visit(path.join(directory, entry.name)));
@@ -34,6 +36,13 @@ function expectedRoot(entryPoint) {
     if (directory === path.dirname(directory)) return fallback;
   }
 }
+function expectedRustRoot(entryPoint) {
+  const metadata = spawnSync('cargo', ['metadata', '--format-version', '1', '--no-deps', '--offline', '--locked', '--manifest-path', entryPoint],
+    { cwd: os.tmpdir(), encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 32 * 1024 * 1024 });
+  if (metadata.error || metadata.status !== 0) throw new Error('Cannot verify the requested Cargo workspace root.');
+  const workspace = fs.realpathSync.native(JSON.parse(metadata.stdout).workspace_root);
+  return expectedRoot(path.join(workspace, 'Cargo.toml'));
+}
 export async function execute(options) {
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Node.js 20 or newer is required.');
   const timeoutSeconds = Number(options['timeout-seconds'] ?? 1800);
@@ -46,7 +55,7 @@ export async function execute(options) {
     explicit = fs.realpathSync.native(path.resolve(root, options['entry-point']));
     if (!within(root, explicit)) throw new Error('Entry point must be inside --repo.');
     const ecosystem = /\.csproj$|\.slnx?$/i.test(explicit) ? 'dotnet' : path.basename(explicit) === 'package.json' ? 'javascript-typescript'
-      : path.basename(explicit) === 'pyproject.toml' || /\.pyi?$/.test(explicit) || (options.ecosystem === 'python' && fs.statSync(explicit).isDirectory()) ? 'python' : undefined;
+      : path.basename(explicit) === 'Cargo.toml' ? 'rust' : path.basename(explicit) === 'pyproject.toml' || /\.pyi?$/.test(explicit) || (options.ecosystem === 'python' && fs.statSync(explicit).isDirectory()) ? 'python' : undefined;
     if (!ecosystem || !selected.includes(ecosystem)) throw new Error('Entry point does not match the requested ecosystem.');
     selected = [ecosystem];
   }
@@ -84,7 +93,7 @@ export async function execute(options) {
       const variant = scope.ecosystem === 'dotnet' ? options.configuration ?? 'Release' : 'source';
       if (!options.existing) {
         const args = ['--run-id', runId, '--audit-id', auditId, '--scorecard-output', evidence];
-        if (scope.ecosystem !== 'python') {
+        if (!['python', 'rust'].includes(scope.ecosystem)) {
           summary.artifacts.metrics = path.join(directory, 'metrics.csv');
           args.push('--output', summary.artifacts.metrics);
         }
@@ -93,6 +102,11 @@ export async function execute(options) {
           if (options['skip-dependency-probe']) args.push('--skip-dependency-probe');
           if (options.coverage) args.push('--coverage', path.resolve(root, options.coverage));
           summary.analyzerExitCode = await run(tooling.dotnet, args, root, {}, timeoutSeconds * 1000);
+        } else if (scope.ecosystem === 'rust') {
+          if (!fs.existsSync(tooling.rust)) throw new Error('Selected package has no Rust analyzer.');
+          args.push('--project', scope.entryPoint);
+          if (options['dependency-metadata']) args.push('--dependency-metadata');
+          summary.analyzerExitCode = await run(process.execPath, [tooling.rust, ...args], root, {}, timeoutSeconds * 1000);
         } else if (scope.ecosystem === 'python') {
           if (!fs.existsSync(tooling.python)) throw new Error('The selected npm package does not contain its tested Python command. Use a supported package containing Python.');
           args.push('--project', scope.entryPoint);
@@ -113,7 +127,8 @@ export async function execute(options) {
       }
       const inspectArgs = [tooling.evidence, '--input', evidence, '--inspect-output', summary.artifacts.inspection,
         '--expected-ecosystem', scope.ecosystem, '--expected-entry-point', scope.entryPoint, '--expected-variant', variant, '--expected-root',
-        scope.ecosystem === 'python' ? (fs.statSync(scope.entryPoint).isDirectory() ? scope.entryPoint : path.dirname(scope.entryPoint)) : expectedRoot(scope.entryPoint)];
+        scope.ecosystem === 'python' ? (fs.statSync(scope.entryPoint).isDirectory() ? scope.entryPoint : path.dirname(scope.entryPoint))
+          : scope.ecosystem === 'rust' ? expectedRustRoot(scope.entryPoint) : expectedRoot(scope.entryPoint)];
       // Historical imports retain their recorded tool version; an explicit repository pin still takes precedence.
       if (!options.existing || scope.source === 'repository-pin') {
         inspectArgs.push('--expected-version', scope.version);

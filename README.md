@@ -55,7 +55,7 @@ remain honored; unpinned runs use the verified CodeTestament packages.
 | .NET / C# | `analyzers/dotnet` | `CodeTestament.Scorecard@2.4.3` NuGet global tool | Available |
 | JavaScript / TypeScript / React | `analyzers/javascript-typescript` | `codetestament@0.7.0` npm package | Nine scoped dimensions; scores uncalibrated |
 | Python | `analyzers/python` | `codetestament-python` in `codetestament@0.7.0`; Python 3.12 required | Partial assessment: Method Complexity and Async/Blocking Usage scoring; other evidence unscored |
-| Rust | `analyzers/rust` | Rust crate | Planned next wave |
+| Rust | `analyzers/rust` | `codetestament-rust` in local npm 0.8.0 candidate; Cargo required | Nine scoped dimensions; unpublished, uncalibrated |
 
 ## Shared Contract
 
@@ -129,3 +129,13 @@ Analyzers now emit schema v3; see the [migration guide](shared/scorecard-schema/
 ## License
 
 [MIT](LICENSE)
+
+## Rust development candidate
+
+Rust adapter 0.1.0 supports Cargo crates/workspaces with nine scoped scoring policies.
+Build the npm 0.8.0 candidate locally; published defaults remain unchanged. See the
+[Rust guide](analyzers/rust/README.md) and [scoring policy](analyzers/rust/SCORING.md).
+The bundled syn/WASM parser does not build target code or expand procedural macros.
+Optional RustSec dependency assessment requires cargo-audit.
+The [local validation record](docs/validation/rust-0.1.0.md) includes installed-package
+checks, Serde/Tokio scorecards and a command for running the local candidate.

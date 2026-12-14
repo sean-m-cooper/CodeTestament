@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Native Rust parser build products (WASM is packaged in ignored dist/).
+/analyzers/rust/target/
