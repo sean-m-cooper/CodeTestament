@@ -17,7 +17,9 @@ severity calibration is deliberately deferred pending corpus review.
 | Observation | Treatment |
 |---|---|
 | Task/ValueTask result under a proven completion guard | No blocking finding |
-| Result after `if (!task.IsCompleted[Successfully]) return/throw;` | No blocking finding when the same local/parameter is unchanged |
+| Result after `if (!task.IsCompleted[Successfully]) return/throw;` | No blocking finding when the same receiver is unchanged; in an `\|\|` guard any negated completion disjunct qualifies |
+| Result after `await Task.WhenAll(...)`, with or without `ConfigureAwait` | No blocking finding for an unchanged input, including reads in a braceless `if`/`else` branch |
+| Element read after `await Task.WhenAll(X)` or `Task.WhenAll(X.Select(p => p.Member))` | No blocking finding when `X` is a local `List<T>` or array untouched since the await and the read is the same member of an eager LINQ lambda parameter or `foreach` variable |
 | Result after a successful void Task.Wait | No additional blocking finding; timed waits and swallowed failures do not prove completion |
 | Completed Task factory or resolved helper returning completed factories on every normal return | No task-blocking finding; preceding synchronous work may still block |
 | Completion guard in a ternary expression | No finding in the proven completed branch; the fallback is assessed independently |
@@ -49,7 +51,10 @@ existing policies. No cross-dimension weighting change is introduced.
 
 ## Bounds and interpretation
 
-Completion proofs use semantic Task/ValueTask properties and the same local/parameter.
+Completion proofs use semantic Task/ValueTask properties and the same receiver: a
+local, parameter, readonly field, or get-only/init-only auto-property, or a member chain
+made only of those links. Settable, computed and overridable properties are not trusted
+because another thread or a derived type can change the task they return.
 Receiver writes and ref/out arguments invalidate earlier evidence. Guards outside
 deferred functions are not execution-time proof. Negative guards must end in an
 unconditional return or throw. This is not general interprocedural flow analysis:

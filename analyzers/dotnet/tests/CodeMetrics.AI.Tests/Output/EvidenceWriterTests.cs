@@ -140,7 +140,7 @@ public class EvidenceWriterTests
     {
         var tool = new ToolInfo();
 
-        tool.Version.Should().Be("2.4.5");
+        tool.Version.Should().Be("2.4.6");
     }
 
     [Fact]
