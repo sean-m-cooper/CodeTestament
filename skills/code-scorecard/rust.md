@@ -1,7 +1,7 @@
 # Rust crate and workspace scorecards
 
-Rust adapter 0.1.0 is available in the local npm 0.8.0 candidate. Use the tested
-local archive until publication is verified; do not substitute published 0.7.0.
+Rust adapter 0.1.0 ships in `codetestament@0.8.0`, selected by the compatibility
+manifest. Older packages do not contain the Rust analyzer.
 
 Select `Cargo.toml` with `--entry-point`, or use `--ecosystem rust`. The root
 workspace manifest selects its members; a nested member manifest selects that

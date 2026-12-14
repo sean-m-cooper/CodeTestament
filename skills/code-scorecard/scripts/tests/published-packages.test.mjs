@@ -8,11 +8,11 @@ import { compatibility } from '../run-scorecard.mjs';
 
 // Explicit release verification; this downloads real registry packages.
 const destination = process.env.SCORECARD_PUBLISHED_OUTPUT;
-test('published defaults install into empty caches and validate all three ecosystems', {
+test('published defaults install into empty caches and validate all four ecosystems', {
   skip: !destination, timeout: 300_000,
 }, () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(compatibility.defaults).filter(([key]) => key !== 'rust')), {
-    'javascript-typescript': 'codetestament@0.7.0', npm: 'codetestament@0.7.0', dotnet: 'CodeTestament.Scorecard@2.4.6',
+  assert.deepEqual(compatibility.defaults, {
+    'javascript-typescript': 'codetestament@0.8.0', npm: 'codetestament@0.8.0', dotnet: 'CodeTestament.Scorecard@2.4.6', rust: 'codetestament@0.8.0',
   });
   const output = path.resolve(destination);
   assert.ok(!fs.existsSync(output), 'Release verification requires a new output directory.');
@@ -56,6 +56,9 @@ public class UnsafeSql {
   write('ui/README.md', '# Registry fixture\nInstall and use this example package. Run tests with node --test.\n');
   write('ui/work.test.js', "import { test } from 'node:test'; import assert from 'node:assert/strict'; test('fixture', () => { assert.ok(true); });");
   write('python/pyproject.toml', '[project]\nname="registry-fixture"\nversion="0.0.0"\n');
+  write('rust/Cargo.toml', '[package]\nname="registry-fixture"\nversion="0.1.0"\nedition="2024"\n[workspace]\n');
+  write('rust/src/lib.rs', 'pub async fn work()->Result<(),E>{Ok(())} #[cfg(test)] mod tests {#[test] fn works(){assert!(true)}}');
+  write('rust/README.md', '# Rust fixture\nA substantial usage example for this crate. Run cargo test for testing.');
   write('python/work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const env = { ...process.env, NUGET_PACKAGES: path.join(output, 'restore-packages'),
     NUGET_HTTP_CACHE_PATH: path.join(output, 'restore-http'), npm_config_cache: path.join(output, 'npm-download-cache') };
@@ -77,10 +80,10 @@ public class UnsafeSql {
   fs.writeFileSync(path.join(output, 'helper.stderr.log'), child.stderr ?? '');
   assert.equal(child.status, 0, child.stderr + child.stdout);
   const result = JSON.parse(child.stdout);
-  assert.equal(result.results.length, 3);
-  assert.equal(new Set(result.results.map(run => run.runId)).size, 3);
+  assert.equal(result.results.length, 4);
+  assert.equal(new Set(result.results.map(run => run.runId)).size, 4);
   const expected = { dotnet: ['CodeTestament.Scorecard', '2.4.6'],
-    'javascript-typescript': ['CodeTestament.JavaScript', '0.7.0'], python: ['CodeTestament.Python', '0.15.0'] };
+    'javascript-typescript': ['CodeTestament.JavaScript', '0.8.0'], python: ['CodeTestament.Python', '0.15.0'], rust: ['CodeTestament.Rust', '0.1.0'] };
   for (const run of result.results) {
     assert.equal(run.status, 'complete'); assert.equal(run.fresh, true);
     assert.equal(run.source, 'compatibility-manifest');
@@ -109,7 +112,7 @@ public class UnsafeSql {
       assert.match(sql[0].message, /ExecuteSqlRaw/);
     } else {
       const installed = JSON.parse(fs.readFileSync(path.join(run.tooling.analyzer.cache, 'node_modules/codetestament/package.json'), 'utf8'));
-      assert.equal(installed.name, 'codetestament'); assert.equal(installed.version, '0.7.0');
+      assert.equal(installed.name, 'codetestament'); assert.equal(installed.version, '0.8.0');
       const lock = JSON.parse(fs.readFileSync(path.join(run.tooling.analyzer.cache, 'package-lock.json'), 'utf8'));
       const provenance = lock.packages['node_modules/codetestament'];
       assert.match(provenance.resolved, /^https:\/\/registry\.npmjs\.org\/codetestament\/-\//);
@@ -122,6 +125,13 @@ public class UnsafeSql {
         assert.equal(evidence.dimensions.errorHandling.status, 'skipped');
         assert.equal(evidence.dimensions.errorHandling.score, undefined);
         assert.ok(Object.values(evidence.dimensions).filter(value => value.status === 'scored').length <= 2);
+      }
+      if (run.ecosystem === 'rust') {
+        assert.equal(Object.values(evidence.dimensions).filter(value => value.status === 'scored').length, 9);
+        assert.equal(evidence.population.members, 1);
+        assert.equal(fs.existsSync(path.join(root, 'rust/Cargo.lock')), false);
+        assert.equal(fs.existsSync(path.join(root, 'rust/target')), false);
+        assert.ok(fs.existsSync(path.join(run.tooling.analyzer.cache, 'node_modules/codetestament/dist/rust/codetestament-rust-facts.wasm')));
       }
     }
   }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "codetestament",
-  "version": "0.4.3",
-  "description": "Evidence-backed code scorecards for .NET, JavaScript/TypeScript, and Python.",
+  "version": "0.5.0",
+  "description": "Evidence-backed code scorecards for .NET, JavaScript/TypeScript, Python, and Rust.",
   "author": {
     "name": "Sean Cooper"
   },

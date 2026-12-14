@@ -6,7 +6,7 @@
   "preferredEvidenceSchema": 3,
   "source": {
     "repository": "sean-m-cooper/CodeTestament",
-    "revision": "791d564e55e07daa1fede0cd286055bee22493e5"
+    "revision": "b59a20a7ac2518648ae150101eb7fe788a0db88e"
   },
   "analyzers": {
     "dotnet": {
@@ -46,7 +46,7 @@
     },
     "javascript-typescript": {
       "package": "codetestament",
-      "preferredVersion": "0.7.0",
+      "preferredVersion": "0.8.0",
       "testedVersions": [
         "0.5.1",
         "0.6.0-preview.3",
@@ -56,7 +56,7 @@
         "0.7.0",
         "0.8.0"
       ],
-      "sourceRevision": "791d564e55e07daa1fede0cd286055bee22493e5"
+      "sourceRevision": "b59a20a7ac2518648ae150101eb7fe788a0db88e"
     },
     "rust": {
       "package": "codetestament (bundled codetestament-rust)",
@@ -64,14 +64,15 @@
       "testedVersions": [
         "0.1.0"
       ],
-      "requiresLocalPackage": true
+      "requiresLocalPackage": false,
+      "sourceRevision": "b59a20a7ac2518648ae150101eb7fe788a0db88e"
     }
   },
-  "evidenceToolVersion": "0.7.0",
+  "evidenceToolVersion": "0.8.0",
   "defaults": {
-    "npm": "codetestament@0.7.0",
+    "npm": "codetestament@0.8.0",
     "dotnet": "CodeTestament.Scorecard@2.4.6",
-    "javascript-typescript": "codetestament@0.7.0",
+    "javascript-typescript": "codetestament@0.8.0",
     "rust": "codetestament@0.8.0"
   },
   "installations": {
@@ -327,7 +328,7 @@
             "version": "0.1.0"
           }
         },
-        "requiresLocalPackage": true,
+        "requiresLocalPackage": false,
         "expectedNameOption": true,
         "supportsDependencyMetadata": true
       }
