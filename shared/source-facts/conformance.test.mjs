@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { validateSourceFacts } from './contract.mjs';
 import { aggregatePopulation, complexityAnchors, complexityPopulation } from './population.mjs';
 import { decimal, roundScore } from './arithmetic.mjs';
@@ -14,6 +17,22 @@ const fixture = () => ({ schemaVersion: 1, language: 'fixture',
   scope: { description: 'Conformance fixture.', excludes: [] }, diagnostics: [],
   functions: [3, 5, 10, 20, 40].map((value, i) => ({ id: String(i), file: 'fixture', member: `f${i}`, line: i + 1,
     ownership: 'exclusive-function-body', complexity: { value, baseline: 1, decisions: { branches: value - 1 } } })) });
+
+test('real packaged Rust producer shares exclusive ownership and population arithmetic', async () => {
+  const { analyzeRust } = await import('../../analyzers/javascript-typescript/dist/rust-analyzer.js');
+  const root = mkdtempSync(path.join(os.tmpdir(), 'rust-conformance-'));
+  try {
+    mkdirSync(path.join(root, 'src'));
+    writeFileSync(path.join(root, 'Cargo.toml'), '[package]\nname="conformance"\nversion="0.1.0"\n');
+    writeFileSync(path.join(root, 'src/lib.rs'), 'fn owner(x:i32){let nested=||{if true{1}else{2}};if x>0{}}');
+    const evidence = await analyzeRust({ project: root });
+    const facts = evidence.dimensions.codeQuality.sourceFacts;
+    validateSourceFacts(facts);
+    assert.equal(facts.language, 'rust');
+    assert.deepEqual(facts.functions.map(f => f.complexity.value), [2,2]);
+    assert.equal(complexityPopulation(facts).score, evidence.dimensions.codeQuality.componentDetails.methodComplexity.score);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('fixed anchors, one worst owner, exact weighting, and half-up ties', () => {
   const result = complexityPopulation(fixture());

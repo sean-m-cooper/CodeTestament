@@ -53,16 +53,26 @@
         "0.5.2",
         "0.6.0-preview.4",
         "0.6.0",
-        "0.7.0"
+        "0.7.0",
+        "0.8.0"
       ],
       "sourceRevision": "791d564e55e07daa1fede0cd286055bee22493e5"
+    },
+    "rust": {
+      "package": "codetestament (bundled codetestament-rust)",
+      "preferredVersion": "0.1.0",
+      "testedVersions": [
+        "0.1.0"
+      ],
+      "requiresLocalPackage": true
     }
   },
   "evidenceToolVersion": "0.7.0",
   "defaults": {
     "npm": "codetestament@0.7.0",
     "dotnet": "CodeTestament.Scorecard@2.4.6",
-    "javascript-typescript": "codetestament@0.7.0"
+    "javascript-typescript": "codetestament@0.7.0",
+    "rust": "codetestament@0.8.0"
   },
   "installations": {
     "npm": [
@@ -291,6 +301,33 @@
           }
         },
         "requiresLocalPackage": false,
+        "expectedNameOption": true,
+        "supportsDependencyMetadata": true
+      },
+      {
+        "package": "codetestament",
+        "version": "0.8.0",
+        "commands": {
+          "javascript-typescript": "codetestament",
+          "evidence": "codetestament-evidence",
+          "python": "codetestament-python",
+          "rust": "codetestament-rust"
+        },
+        "tools": {
+          "javascript-typescript": {
+            "name": "CodeTestament.JavaScript",
+            "version": "0.8.0"
+          },
+          "python": {
+            "name": "CodeTestament.Python",
+            "version": "0.15.0"
+          },
+          "rust": {
+            "name": "CodeTestament.Rust",
+            "version": "0.1.0"
+          }
+        },
+        "requiresLocalPackage": true,
         "expectedNameOption": true,
         "supportsDependencyMetadata": true
       }

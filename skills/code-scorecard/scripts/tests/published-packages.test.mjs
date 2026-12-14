@@ -11,7 +11,7 @@ const destination = process.env.SCORECARD_PUBLISHED_OUTPUT;
 test('published defaults install into empty caches and validate all three ecosystems', {
   skip: !destination, timeout: 300_000,
 }, () => {
-  assert.deepEqual(compatibility.defaults, {
+  assert.deepEqual(Object.fromEntries(Object.entries(compatibility.defaults).filter(([key]) => key !== 'rust')), {
     'javascript-typescript': 'codetestament@0.7.0', npm: 'codetestament@0.7.0', dotnet: 'CodeTestament.Scorecard@2.4.6',
   });
   const output = path.resolve(destination);

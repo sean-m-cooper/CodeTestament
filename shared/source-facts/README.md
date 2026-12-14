@@ -2,7 +2,7 @@
 
 A language adapter measures source and emits **facts**. The shared engine consumes those facts; the ecosystem chooses which scoring policies are supported and calibrated. This is an internal protocol, separate from scorecard evidence schema v3. It does not confer nine-dimension support on a new language.
 
-The first production consumer is the existing JS/TS function scoring path. Its selected population, TypeScript parser, measurement semantics, policies, evidence, and rounding are preserved. Python is the second producer and an experimental complexity-only proof. Roslyn is unchanged.
+The first production consumer is the existing JS/TS function scoring path. Its selected population, TypeScript parser, measurement semantics, policies, evidence, and rounding are preserved. Python is the second producer and an experimental complexity-only proof. Rust is a third producer using syn/WASM and the v1 function-complexity contract; its additional scoped measurements stay in its evidence-v3 envelope. Roslyn is unchanged.
 
 ## Boundary
 
