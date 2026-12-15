@@ -43,6 +43,8 @@ export function selectInstallation(root, entryPoint, ecosystem, options, compati
   if (pin && explicit && installationId(pin) !== installationId(explicit))
     throw new Error(`Explicit ${kind} selection conflicts with repository pin ${installationId(pin)}. Preserve the pin or update it intentionally.`);
   const record = pin ?? explicit ?? defaultInstallation({}, compatibility, kind, ecosystem);
+  if (ecosystem === 'dotnet' && !options.existing && options['dotnet-sdk'] !== undefined && !record.supportsDotnetSdk)
+    throw new Error(`${installationId(record)} does not support --dotnet-sdk. Use a tested package with SDK override support or follow the temporary pin workflow.`);
   if (ecosystem === 'javascript-typescript' && !options.existing && options['dependency-metadata'] && !record.supportsDependencyMetadata)
     throw new Error(`${installationId(record)} does not support --dependency-metadata. Omit the flag or select a tested preview compatible with the repository pin.`);
   const tool = record.tools[ecosystem];

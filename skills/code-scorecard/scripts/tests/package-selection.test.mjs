@@ -63,8 +63,10 @@ test('honors dotnet manifest roots and nearest npm scopes, with case-insensitive
   fs.writeFileSync(path.join(root, '.config/dotnet-tools.json'), JSON.stringify({ tools: { 'codetestament.scorecard': { version: '2.4.0' } } }));
   assert.equal(selectInstallation(root, project, 'dotnet', {}, compatibility).toolName, 'CodeTestament.Scorecard');
   assert.equal(selectInstallation(root, project, 'dotnet', {}, compatibility).packageVersion, '2.4.0');
+  assert.throws(() => selectInstallation(root, project, 'dotnet', { 'dotnet-sdk': '10.0.405' }, compatibility),
+    /2.4.0 does not support --dotnet-sdk/);
   fs.writeFileSync(path.join(child, '.config/dotnet-tools.json'), JSON.stringify({ isRoot: true, tools: {} }));
-  assert.equal(selectInstallation(root, project, 'dotnet', {}, compatibility).packageVersion, '2.4.6');
+  assert.equal(selectInstallation(root, project, 'dotnet', { 'dotnet-sdk': '10.0.405' }, compatibility).packageVersion, '2.5.0');
   fs.writeFileSync(path.join(child, '.config/dotnet-tools.json'), JSON.stringify({ tools: {
     'codemetrics.ai': { version: '2.3.1' }, 'CodeTestament.Scorecard': { version: '2.4.0' } } }));
   assert.throws(() => selectInstallation(root, project, 'dotnet', {}, compatibility), /Ambiguous/);
