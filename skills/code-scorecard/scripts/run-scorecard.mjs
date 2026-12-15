@@ -65,6 +65,9 @@ export async function execute(options) {
     if (entries.length > 1) throw new Error(`Ambiguous ${ecosystem} scope; pass --entry-point. Candidates: ${entries.join(', ')}`);
   const scopes = Object.entries(candidates).filter(([, entries]) => entries.length).map(([ecosystem, [entryPoint]]) => ({ ecosystem, entryPoint, ...selectInstallation(root, entryPoint, ecosystem, options, compatibility) }));
   if (!scopes.length) throw new Error('No supported entry point found. Specify a nested --entry-point or report a qualitative-only audit.');
+  const dotnetSdk = options['dotnet-sdk'];
+  if (dotnetSdk !== undefined && (options.existing || !scopes.some(scope => scope.ecosystem === 'dotnet')))
+    throw new Error('--dotnet-sdk requires a fresh .NET analysis.');
   if (scopes.some(scope => scope.ecosystem === 'python')) {
     if (options.existing && (options['python-coverage-json'] || options['python-collection-manifest']))
       throw new Error('Historical Python evidence cannot be rebound to new coverage inputs. Run a fresh analysis instead.');
@@ -99,6 +102,10 @@ export async function execute(options) {
         }
         if (scope.ecosystem === 'dotnet') {
           args.push('--solution', scope.entryPoint, '--configuration', variant);
+          if (dotnetSdk !== undefined) {
+            summary.dotnetSdk = dotnetSdk;
+            args.push('--dotnet-sdk', dotnetSdk);
+          }
           if (options['skip-dependency-probe']) args.push('--skip-dependency-probe');
           if (options.coverage) args.push('--coverage', path.resolve(root, options.coverage));
           summary.analyzerExitCode = await run(tooling.dotnet, args, root, {}, timeoutSeconds * 1000);
@@ -198,7 +205,7 @@ export async function execute(options) {
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const strings = ['repo', 'entry-point', 'ecosystem', 'configuration', 'coverage', 'tsconfig', 'cache', 'npm-package', 'dotnet-package', 'evidence-package', 'npm-tool', 'dotnet-tool', 'existing', 'baseline', 'fail-on-new', 'max-score-drop', 'timeout-seconds', 'python', 'python-coverage-json', 'python-collection-manifest'];
+    const strings = ['repo', 'entry-point', 'ecosystem', 'configuration', 'coverage', 'tsconfig', 'cache', 'npm-package', 'dotnet-package', 'evidence-package', 'npm-tool', 'dotnet-tool', 'dotnet-sdk', 'existing', 'baseline', 'fail-on-new', 'max-score-drop', 'timeout-seconds', 'python', 'python-coverage-json', 'python-collection-manifest'];
     const { values } = parseArgs({ options: { ...Object.fromEntries(strings.map(key => [key, { type: 'string' }])),
       ...Object.fromEntries(['include', 'exclude', 'test-path', 'production-path'].map(key => ['python-' + key, { type: 'string', multiple: true }])),
       ...Object.fromEntries(['include-tests', 'include-generated', 'include-support'].map(key => ['python-' + key, { type: 'boolean' }])),

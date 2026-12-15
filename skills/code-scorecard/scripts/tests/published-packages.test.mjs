@@ -12,7 +12,7 @@ test('published defaults install into empty caches and validate all four ecosyst
   skip: !destination, timeout: 300_000,
 }, () => {
   assert.deepEqual(compatibility.defaults, {
-    'javascript-typescript': 'codetestament@0.8.0', npm: 'codetestament@0.8.0', dotnet: 'CodeTestament.Scorecard@2.4.6', rust: 'codetestament@0.8.0',
+    'javascript-typescript': 'codetestament@0.8.0', npm: 'codetestament@0.8.0', dotnet: 'CodeTestament.Scorecard@2.5.0', rust: 'codetestament@0.8.0',
   });
   const output = path.resolve(destination);
   assert.ok(!fs.existsSync(output), 'Release verification requires a new output directory.');
@@ -74,15 +74,18 @@ public class UnsafeSql {
   assert.equal(initialized.status, 0, initialized.stdout + initialized.stderr);
   const restored = invoke('dotnet', ['restore', 'app/App.csproj']);
   assert.equal(restored.status, 0, restored.stdout + restored.stderr);
+  const sdk = invoke('dotnet', ['--version']);
+  assert.equal(sdk.status, 0, sdk.stdout + sdk.stderr);
+  const sdkVersion = sdk.stdout.trim();
   const runner = fileURLToPath(new URL('../run-scorecard.mjs', import.meta.url));
-  const child = invoke(process.execPath, [runner, '--repo', root, '--cache', cache, '--skip-dependency-probe']);
+  const child = invoke(process.execPath, [runner, '--repo', root, '--cache', cache, '--dotnet-sdk', sdkVersion, '--skip-dependency-probe']);
   fs.writeFileSync(path.join(output, 'helper.stdout.json'), child.stdout ?? '');
   fs.writeFileSync(path.join(output, 'helper.stderr.log'), child.stderr ?? '');
   assert.equal(child.status, 0, child.stderr + child.stdout);
   const result = JSON.parse(child.stdout);
   assert.equal(result.results.length, 4);
   assert.equal(new Set(result.results.map(run => run.runId)).size, 4);
-  const expected = { dotnet: ['CodeTestament.Scorecard', '2.4.6'],
+  const expected = { dotnet: ['CodeTestament.Scorecard', '2.5.0'],
     'javascript-typescript': ['CodeTestament.JavaScript', '0.8.0'], python: ['CodeTestament.Python', '0.15.0'], rust: ['CodeTestament.Rust', '0.1.0'] };
   for (const run of result.results) {
     assert.equal(run.status, 'complete'); assert.equal(run.fresh, true);
@@ -96,9 +99,11 @@ public class UnsafeSql {
     assert.equal(run.tooling.analyzer.archiveSha256, null);
     assert.equal(path.basename(run.tooling.analyzer.cache), 'registry');
     if (run.ecosystem === 'dotnet') {
+      assert.equal(run.dotnetSdk, sdkVersion);
+      assert.ok(child.stderr.includes(`MSBuild SDK: ${sdkVersion}`) && child.stderr.includes('[override]'));
       assert.equal(run.ruleCatalog.status, 'available');
       const catalog = JSON.parse(fs.readFileSync(run.artifacts.ruleCatalog, 'utf8'));
-      assert.equal(catalog.tool.name, 'CodeTestament.Scorecard'); assert.equal(catalog.tool.version, '2.4.6');
+      assert.equal(catalog.tool.name, 'CodeTestament.Scorecard'); assert.equal(catalog.tool.version, '2.5.0');
       assert.ok(catalog.rules.some(rule => rule.code === 'CMAI5001'));
       const secretRule = catalog.rules.find(rule => rule.code === 'CMAI4001');
       assert.equal(secretRule.annotation.supported, true);
