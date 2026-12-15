@@ -1,6 +1,6 @@
 # CodeTestament Scorecard
 
-> Published as `CodeTestament.Scorecard@2.4.6`. Existing CodeMetrics.AI
+> Published as `CodeTestament.Scorecard@2.5.0`. Existing CodeMetrics.AI
 > installations continue to use `code-metrics`; the new command is
 > `codetestament-dotnet`. See the [migration guide](../../docs/codetestament-migration.md).
 
@@ -9,18 +9,18 @@ A .NET 10 global tool that performs deterministic static analysis on .NET soluti
 ## Install
 
 ```bash
-dotnet tool install -g CodeTestament.Scorecard --version 2.4.6
+dotnet tool install -g CodeTestament.Scorecard --version 2.5.0
 ```
 
 ## Usage
 
-Source builds support `--dotnet-sdk` for SDK-style solutions and projects. Pass a full installed SDK version to use it for both Roslyn's .NET build host and the dependency checks.
+CodeTestament.Scorecard 2.5.0 supports `--dotnet-sdk` for SDK-style solutions and projects. Pass a full installed SDK version to use it for both Roslyn's .NET build host and the dependency checks.
 
 ```bash
 codetestament-dotnet --solution MyApp.slnx --dotnet-sdk 10.0.405
 ```
 
-By default, SDK discovery starts from the selected solution or project directory. If the repository pin cannot be resolved, Roslyn can stop during discovery before the override takes effect. For that case, use the [temporary SDK pin workflow](../../skills/code-scorecard/bootstrap.md#temporary-sdk-pin-for-a-net-audit) in a disposable checkout. The override is available in builds from this source before the next package release.
+By default, SDK discovery starts from the selected solution or project directory. If the repository pin cannot be resolved, Roslyn can stop during discovery before the override takes effect. For that case, use the [temporary SDK pin workflow](../../skills/code-scorecard/bootstrap.md#temporary-sdk-pin-for-a-net-audit) in a disposable checkout.
 
 ```bash
 # Auto-discover solution in current directory
