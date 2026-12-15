@@ -53,6 +53,20 @@ For AWS CodeArtifact, reuse the configured source and authentication. AWS recomm
 
 Read the recorded failure reasons. A 401/403 indicates access failure; a 404 alone does not distinguish absence from a feed's access policy. A successful restore may have used cached installed packages and does not prove access to the newer candidate. Check source mapping and candidate availability with the same identity before assigning a cause. Unknown metadata remains unavailable evidence, never a code-quality deduction or proof of upgrade compatibility. See the [private-feed guide](https://github.com/sean-m-cooper/CodeTestament/blob/master/docs/private-nuget-feeds.md).
 
+## Temporary SDK pin for a .NET audit
+
+Use this fallback when the selected solution or project pins an unavailable SDK in `global.json` and an installed, compatible SDK has been explicitly selected for the audit. Roslyn checks the SDK pin from the project path before evaluation, even when the analyzer supports `--dotnet-sdk`. A temporary pin in the shell's working directory alone does not reach that lookup.
+
+1. Create a disposable checkout outside the original working tree at the exact revision to audit. If the audit is for current local changes, copy the relevant tracked edits and required untracked source or build inputs into it and verify the snapshot matches the requested scope. A clean checkout of `HEAD` represents only committed source.
+2. In the disposable checkout, change the applicable `global.json` files to set `sdk.version` to the selected full SDK version and `sdk.rollForward` to `disable`. Preserve other settings, especially `msbuild-sdks`. Check for a nearer pin in nested project or solution directories. If the effective pin is inherited from outside the repository, place a copy with the revised SDK selection in the disposable checkout. Run `dotnet --version` from the solution directory and any nested project directories with their own pins to verify the exact version.
+3. Restore the selected entry point in the disposable checkout, then run the normal helper against it. Pass the same repository-relative entry point, configuration and other audit inputs. Keep the helper's normal validation and use only the artifacts from that invocation.
+
+   ```sh
+   node <skill>/scripts/run-scorecard.mjs --repo <temporary-checkout> --ecosystem dotnet --entry-point src/App/App.slnx
+   ```
+
+4. Report the audited revision or local snapshot, the original SDK pin, and the SDK used. Cite findings by their recorded paths relative to `subject.root`. Keep the checkout until the evidence and inspection artifacts have been delivered or saved. Keep the original root and provenance fields in those artifacts.
+
 ## Historical imports and baselines
 
 JS/TS 0.5.2 and 0.6.0-preview.4 normalize compiler paths equal to the repository

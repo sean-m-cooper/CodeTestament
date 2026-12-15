@@ -30,6 +30,11 @@ var configOption = new Option<string>("--configuration")
     DefaultValueFactory = _ => "Debug"
 };
 
+var sdkOption = new Option<string?>("--dotnet-sdk")
+{
+    Description = "Use an exact installed .NET SDK version for project loading and dependency checks"
+};
+
 var skipDepsOption = new Option<bool>("--skip-dependency-probe")
 {
     Description = "Skip dependency management checks"
@@ -41,6 +46,7 @@ var rootCommand = new RootCommand("CodeTestament Scorecard — deterministic cod
     outputOption,
     scorecardOutputOption,
     configOption,
+    sdkOption,
     skipDepsOption
 };
 var coverageOption = new Option<string?>("--coverage") { Description = "Path to a Cobertura coverage report" };
@@ -92,10 +98,33 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
 
     try
     {
+        var resolvedSolution = ResolveSolutionPath(options.Solution);
+        if (resolvedSolution == null)
+        {
+            Console.Error.WriteLine("Select one existing .sln, .slnx, or .csproj file with --solution (automatic discovery requires exactly one solution).");
+            return 2;
+        }
+        var solutionPath = Path.GetFullPath(resolvedSolution);
+        var sdkOverride = parseResult.GetValue(sdkOption) is { } version ? DotNetSdkOverride.Resolve(version) : null;
         // Register before JIT-loading the analysis code that references MSBuild logging types.
-        if (!MSBuildLocator.IsRegistered)
-            MSBuildLocator.RegisterDefaults();
-        return await AnalyzeSolutionAsync(options, cancellationToken);
+        if (sdkOverride is not null)
+        {
+            MSBuildLocator.RegisterMSBuildPath(sdkOverride.SdkPath);
+            Console.Error.WriteLine($"MSBuild SDK: {sdkOverride.Version} ({sdkOverride.SdkPath}) [override]");
+        }
+        else if (!MSBuildLocator.IsRegistered)
+        {
+            var instances = MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+            {
+                DiscoveryTypes = DiscoveryType.DotNetSdk,
+                WorkingDirectory = Path.GetDirectoryName(solutionPath)!
+            });
+            var instance = instances.FirstOrDefault()
+                ?? throw new InvalidOperationException("No compatible .NET SDK was found for the selected solution.");
+            MSBuildLocator.RegisterInstance(instance);
+            Console.Error.WriteLine($"MSBuild SDK: {instance.Version} ({instance.MSBuildPath})");
+        }
+        return await AnalyzeSolutionAsync(options, solutionPath, sdkOverride, cancellationToken);
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
@@ -111,22 +140,17 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
 
 return await rootCommand.Parse(args).InvokeAsync();
 
-static async Task<int> AnalyzeSolutionAsync(CliOptions options, CancellationToken cancellationToken)
+static async Task<int> AnalyzeSolutionAsync(
+    CliOptions options, string solutionPath, DotNetSdkOverride? sdkOverride, CancellationToken cancellationToken)
 {
     var runId = NormalizeId(options.RunId, "--run-id") ?? Guid.NewGuid().ToString("D");
     var auditId = NormalizeId(options.AuditId, "--audit-id") ?? runId;
 
-    var solutionPath = ResolveSolutionPath(options.Solution);
-    if (solutionPath == null)
-    {
-        Console.Error.WriteLine("Select one existing .sln, .slnx, or .csproj file with --solution (automatic discovery requires exactly one solution).");
-        return 2;
-    }
-
-    solutionPath = Path.GetFullPath(solutionPath);
     var solutionDir = Path.GetDirectoryName(solutionPath)!;
     Console.WriteLine($"Solution: {solutionPath}");
     var scope = await SolutionScope.ReadAsync(solutionPath, options.Configuration, "Any CPU", cancellationToken);
+    if (sdkOverride is not null)
+        DotNetSdkOverride.RequireSdkStyleProjects(scope.ProjectPaths);
     Console.Error.WriteLine($"Loading projects ({scope.DisabledPaths.Count} excluded by build configuration)...");
 
     using var workspace = MSBuildWorkspace.Create(new Dictionary<string, string>
@@ -140,10 +164,18 @@ static async Task<int> AnalyzeSolutionAsync(CliOptions options, CancellationToke
         workspaceDiagnostics.Record(error.Diagnostic);
     });
     var logger = workspaceDiagnostics.CreateLogger();
-    var project = Path.GetExtension(solutionPath).Equals(".csproj", StringComparison.OrdinalIgnoreCase)
-        ? await workspace.OpenProjectAsync(solutionPath, logger, cancellationToken: cancellationToken) : null;
-    var solution = project?.Solution ?? await workspace.OpenSolutionAsync(
-        solutionPath, logger, cancellationToken: cancellationToken);
+    Microsoft.CodeAnalysis.Project? project;
+    Microsoft.CodeAnalysis.Solution solution;
+    using (sdkOverride?.ConfigureBuildHost())
+    {
+        project = Path.GetExtension(solutionPath).Equals(".csproj", StringComparison.OrdinalIgnoreCase)
+            ? await workspace.OpenProjectAsync(solutionPath, logger, cancellationToken: cancellationToken) : null;
+        solution = project?.Solution ?? await workspace.OpenSolutionAsync(
+            solutionPath, logger, cancellationToken: cancellationToken);
+    }
+    if (sdkOverride is not null)
+        DotNetSdkOverride.RequireSdkStyleProjects(solution.Projects.Select(project => project.FilePath)
+            .OfType<string>().Where(path => !scope.ProjectPaths.Contains(path)));
     var context = await SolutionCompilationLoader.LoadAsync(
         solution, solutionDir, cancellationToken, project?.Id, scope);
     context.Diagnostics.AddRange(workspaceDiagnostics.Read(cancellationToken));
@@ -173,7 +205,8 @@ static async Task<int> AnalyzeSolutionAsync(CliOptions options, CancellationToke
         options.SkipDependencyProbe,
         cancellationToken,
         options.Coverage,
-        scope);
+        scope,
+        sdkOverride);
     var evidence = EvidenceFactory.Create(
         context, solutionPath, solutionDir, options.Configuration, dimensions, runId, auditId);
 
