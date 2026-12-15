@@ -17,12 +17,17 @@ public static class DependencyProbe
         public bool Failed => ExitCode != 0 || ExceptionType != null;
     }
 
-    public static async Task<DimensionResult> AnalyzeAsync(
+    public static Task<DimensionResult> AnalyzeAsync(
         string solutionPath,
         string solutionDir,
         CancellationToken cancellationToken = default,
         IReadOnlyList<string>? projectPaths = null,
-        SolutionScope? scope = null)
+        SolutionScope? scope = null) =>
+        AnalyzeAsync(solutionPath, solutionDir, cancellationToken, projectPaths, scope, sdkOverride: null);
+
+    internal static async Task<DimensionResult> AnalyzeAsync(
+        string solutionPath, string solutionDir, CancellationToken cancellationToken,
+        IReadOnlyList<string>? projectPaths, SolutionScope? scope, DotNetSdkOverride? sdkOverride)
     {
         string? temporaryDirectory = null;
         var packageEntryPoint = solutionPath;
@@ -35,11 +40,11 @@ public static class DependencyProbe
                 packageEntryPoint = await scope.WriteDependencySolutionAsync(temporaryDirectory, cancellationToken);
             }
             var vulnerable = await RunDotnetListAsync(
-                packageEntryPoint, "--vulnerable --include-transitive", cancellationToken, solutionDir);
+                packageEntryPoint, "--vulnerable --include-transitive", cancellationToken, solutionDir, sdkOverride);
             var outdated = await RunDotnetListAsync(
-                packageEntryPoint, "--outdated", cancellationToken, solutionDir);
+                packageEntryPoint, "--outdated", cancellationToken, solutionDir, sdkOverride);
             var deprecated = await RunDotnetListAsync(
-                packageEntryPoint, "--deprecated", cancellationToken, solutionDir);
+                packageEntryPoint, "--deprecated", cancellationToken, solutionDir, sdkOverride);
             DependencyCommandResult[] commands = [vulnerable, outdated, deprecated];
 
             bool anyCommandFailed = commands.Any(command => command.Failed);
@@ -538,12 +543,13 @@ public static class DependencyProbe
     // ── Private helpers ───────────────────────────────────────────────────────
 
     private static async Task<DependencyCommandResult> RunDotnetListAsync(
-        string solutionPath, string args, CancellationToken cancellationToken, string workingDirectory)
+        string solutionPath, string args, CancellationToken cancellationToken, string workingDirectory,
+        DotNetSdkOverride? sdkOverride)
     {
         try
         {
             var command = await DependencyCommandRunner.RunAsync(
-                solutionPath, args, cancellationToken, workingDirectory);
+                solutionPath, args, cancellationToken, workingDirectory, sdkOverride);
             return ValidateCommandResult(command);
         }
         catch (OperationCanceledException)

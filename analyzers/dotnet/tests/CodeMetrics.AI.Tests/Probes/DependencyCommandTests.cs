@@ -15,13 +15,28 @@ public class DependencyCommandTests
     {
         var start = DependencyCommandRunner.CreateStartInfo("path with spaces/App.slnx", "--outdated", "workspace");
         start.FileName.Should().Be("dotnet");
-        start.Arguments.Should().Be("list \"path with spaces/App.slnx\" package --outdated --format json --output-version 1");
+        start.ArgumentList.Should().Equal("list", "path with spaces/App.slnx", "package", "--outdated", "--format", "json", "--output-version", "1");
         start.WorkingDirectory.Should().Be("workspace");
         start.RedirectStandardOutput.Should().BeTrue();
         start.RedirectStandardError.Should().BeTrue();
         start.UseShellExecute.Should().BeFalse();
         start.CreateNoWindow.Should().BeTrue();
         start.Environment.Keys.Should().NotContain(["MSBUILD_EXE_PATH", "MSBuildSDKsPath", "MSBuildExtensionsPath"]);
+    }
+
+    [Fact]
+    public void StartInfo_UsesSelectedCliAndSdkTargetsForDependencyChecks()
+    {
+        var sdk = new DotNetSdkOverride("10.0.405", Path.Combine("dotnet home", "sdk", "10.0.405"),
+            Path.Combine("dotnet home", "dotnet"));
+        var start = DependencyCommandRunner.CreateStartInfo("App.slnx", "--vulnerable --include-transitive", "workspace", sdk);
+
+        start.FileName.Should().Be(sdk.DotNetPath);
+        start.ArgumentList.Should().Equal("exec", sdk.CliPath, "list", "App.slnx", "package",
+            "--vulnerable", "--include-transitive", "--format", "json", "--output-version", "1");
+        start.Environment["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR"].Should().Be(Path.Combine(sdk.SdkPath, "Sdks"));
+        start.Environment["DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER"].Should().Be(sdk.Version);
+        start.WorkingDirectory.Should().Be("workspace");
     }
 
     [Theory]

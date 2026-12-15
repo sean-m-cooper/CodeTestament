@@ -11,7 +11,8 @@ internal static class ScorecardProbeRunner
         bool skipDependencyProbe,
         CancellationToken cancellationToken,
         string? coveragePath = null,
-        SolutionScope? scope = null)
+        SolutionScope? scope = null,
+        DotNetSdkOverride? sdkOverride = null)
     {
         var dimensions = CreateCoreDimensions(context, solutionDir);
         var dependency = await AnalyzeDependenciesAsync(
@@ -20,7 +21,8 @@ internal static class ScorecardProbeRunner
             skipDependencyProbe,
             cancellationToken,
             context.ScopedProjectPaths,
-            scope);
+            scope,
+            sdkOverride);
         dimensions["dependencyManagement"] = dependency;
         DependencyFindingPopulation.Attach(dependency, solutionDir, context.DependencyProjectScopes);
         AddDependentDimensions(dimensions, context, dependency, solutionDir, coveragePath);
@@ -66,7 +68,8 @@ internal static class ScorecardProbeRunner
         bool skipDependencyProbe,
         CancellationToken cancellationToken,
         IReadOnlyList<string> projectPaths,
-        SolutionScope? scope)
+        SolutionScope? scope,
+        DotNetSdkOverride? sdkOverride)
     {
         return skipDependencyProbe
             ? new DimensionResult
@@ -75,7 +78,7 @@ internal static class ScorecardProbeRunner
                 Basis = "Dependency probe skipped via --skip-dependency-probe."
             }
             : await DependencyProbe.AnalyzeAsync(
-                solutionPath, solutionDir, cancellationToken, projectPaths, scope);
+                solutionPath, solutionDir, cancellationToken, projectPaths, scope, sdkOverride);
     }
 
     private static void AddDependentDimensions(

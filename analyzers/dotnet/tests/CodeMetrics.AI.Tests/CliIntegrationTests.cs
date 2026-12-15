@@ -7,6 +7,92 @@ namespace CodeMetrics.AI.Tests;
 public class CliIntegrationTests
 {
     [Fact]
+    public async Task Cli_OverridesSdkInRoslynBuildHostAndCompletesDependencyChecks()
+    {
+        var root = Directory.CreateTempSubdirectory("codemetrics-sdk-override-").FullName;
+        try
+        {
+            var installed = await Run(root, "--list-sdks");
+            installed.Code.Should().Be(0, installed.Output);
+            var sdks = installed.Output.Split('\n')
+                .Select(line => line.Split(' ')[0])
+                .Where(version => Version.TryParse(version, out var parsed) && parsed.Major >= 10)
+                .OrderBy(Version.Parse).ToArray();
+            var specified = sdks.FirstOrDefault() ?? (await Run(root, "--version")).Output.Trim();
+            var pinned = sdks.LastOrDefault() ?? specified;
+            var token = TestContext.Current.CancellationToken;
+            var projectDir = Directory.CreateDirectory(Path.Combine(root, "project with spaces")).FullName;
+            var pinPath = Path.Combine(projectDir, "global.json");
+            var pin = JsonSerializer.Serialize(new { sdk = new { version = pinned, rollForward = "disable" } });
+            await File.WriteAllTextAsync(pinPath, pin, token);
+            await File.WriteAllTextAsync(Path.Combine(projectDir, "NuGet.Config"),
+                "<configuration><packageSources><clear /></packageSources></configuration>", token);
+            var project = Path.Combine(projectDir, "Sample.csproj");
+            await File.WriteAllTextAsync(project, $$"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                  <Target Name="CheckSdkOverride" BeforeTargets="CoreCompile"
+                          Condition="'$(DesignTimeBuild)' == 'true'">
+                    <Error Condition="'$(NETCoreSdkVersion)' != '{{specified}}'"
+                           Text="Wrong SDK targets: $(NETCoreSdkVersion)" />
+                    <Warning Text="Override engine: $(MSBuildBinPath)" />
+                  </Target>
+                </Project>
+                """, token);
+            await File.WriteAllTextAsync(Path.Combine(projectDir, "Sample.cs"), "public class Sample { }", token);
+            var restore = await Run(projectDir, "restore", project, "--ignore-failed-sources");
+            restore.Code.Should().Be(0, restore.Output);
+
+            var repository = new DirectoryInfo(AppContext.BaseDirectory);
+            while (repository != null && !Directory.Exists(Path.Combine(repository.FullName, "shared", "scorecard-schema"))) repository = repository.Parent;
+            var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+            var tool = Path.Combine(repository!.FullName, "analyzers", "dotnet", "src", "CodeMetrics.AI", "bin", configuration, "net10.0", "CodeMetrics.AI.dll");
+            var result = await Run(root, tool, "--solution", project, "--dotnet-sdk", specified);
+            result.Code.Should().Be(0, result.Output);
+            result.Output.Should().MatchRegex($@"Override engine:[^\r\n]*[\\/]{System.Text.RegularExpressions.Regex.Escape(specified)}(?:\r?\n|$)");
+            using var evidence = JsonDocument.Parse(await File.ReadAllTextAsync(
+                Path.Combine(root, ".scorecard", "dotnet", "evidence.json"), token));
+            evidence.RootElement.GetProperty("dimensions").GetProperty("dependencyManagement")
+                .GetProperty("status").GetString().Should().Be("scored");
+            (await File.ReadAllTextAsync(pinPath, token)).Should().Be(pin);
+
+            var missing = await Run(root, tool, "--solution", project, "--dotnet-sdk", "999.0.100");
+            missing.Code.Should().Be(2, missing.Output);
+            missing.Output.Should().Contain("requested .NET SDK 999.0.100");
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Cli_UsesSdkPinnedBySelectedProject_EvenFromAnotherDirectory()
+    {
+        var root = Directory.CreateTempSubdirectory("codemetrics-sdk-selection-").FullName;
+        try
+        {
+            var projectDir = Directory.CreateDirectory(Path.Combine(root, "project")).FullName;
+            var version = (await Run(root, "--version")).Output.Trim();
+            var repository = new DirectoryInfo(AppContext.BaseDirectory);
+            while (repository != null && !Directory.Exists(Path.Combine(repository.FullName, "shared", "scorecard-schema"))) repository = repository.Parent;
+            var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+            var tool = Path.Combine(repository!.FullName, "analyzers", "dotnet", "src", "CodeMetrics.AI", "bin", configuration, "net10.0", "CodeMetrics.AI.dll");
+            await File.WriteAllTextAsync(Path.Combine(projectDir, "global.json"), $"{{\"sdk\":{{\"version\":\"{version}\",\"rollForward\":\"disable\"}}}}", TestContext.Current.CancellationToken);
+            var project = Path.Combine(projectDir, "Sample.csproj");
+            await File.WriteAllTextAsync(project, "<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(projectDir, "Sample.cs"), "public class Sample { }", TestContext.Current.CancellationToken);
+            (await Run(projectDir, "restore", project, "--ignore-failed-sources")).Code.Should().Be(0);
+            var result = await Run(root, tool, "--solution", project, "--skip-dependency-probe");
+            result.Code.Should().Be(0, result.Output);
+            result.Output.Should().Contain($"MSBuild SDK: {version}");
+
+            await File.WriteAllTextAsync(Path.Combine(projectDir, "global.json"), "{\"sdk\":{\"version\":\"999.0.100\",\"rollForward\":\"disable\"}}", TestContext.Current.CancellationToken);
+            var missing = await Run(root, tool, "--solution", project, "--skip-dependency-probe");
+            missing.Code.Should().Be(2, missing.Output);
+            missing.Output.Should().Contain("Analysis failed");
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public async Task Cli_UsesBuildScopeForSourceAndDependencies_WithoutHidingSelectedErrors()
     {
         var root = Directory.CreateTempSubdirectory("codemetrics-build-scope-").FullName;
