@@ -1,6 +1,6 @@
 # CodeTestament Scorecard
 
-> Published as `CodeTestament.Scorecard@2.5.0`. Existing CodeMetrics.AI
+> Published as `CodeTestament.Scorecard@2.5.1`. Existing CodeMetrics.AI
 > installations continue to use `code-metrics`; the new command is
 > `codetestament-dotnet`. See the [migration guide](../../docs/codetestament-migration.md).
 
@@ -9,12 +9,12 @@ A .NET 10 global tool that performs deterministic static analysis on .NET soluti
 ## Install
 
 ```bash
-dotnet tool install -g CodeTestament.Scorecard --version 2.5.0
+dotnet tool install -g CodeTestament.Scorecard --version 2.5.1
 ```
 
 ## Usage
 
-CodeTestament.Scorecard 2.5.0 supports `--dotnet-sdk` for SDK-style solutions and projects. Pass a full installed SDK version to use it for both Roslyn's .NET build host and the dependency checks.
+CodeTestament.Scorecard 2.5.1 supports `--dotnet-sdk` for SDK-style solutions and projects. Pass a full installed SDK version to use it for both Roslyn's .NET build host and the dependency checks.
 
 ```bash
 codetestament-dotnet --solution MyApp.slnx --dotnet-sdk 10.0.405
