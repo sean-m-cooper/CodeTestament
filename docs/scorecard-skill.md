@@ -53,8 +53,8 @@ compatibility checks. No automatic user configuration or cache migration occurs.
 
 ## Package and release contract
 
-The plugin's `0.5.1` version is independent of analyzer versions. The compatibility
-manifest selects published `CodeTestament.Scorecard@2.5.0` for .NET,
+The plugin's `0.5.2` version is independent of analyzer versions. The compatibility
+manifest selects published `CodeTestament.Scorecard@2.5.1` for .NET,
 `codetestament@0.8.0` for JS/TS, Python and Rust. Clean-cache registry tests verify these defaults
 without local archives; existing supported exact repository pins remain honored. See [bootstrap](../skills/code-scorecard/bootstrap.md).
 Python provides a partial assessment with at most two scored dimensions; Error Handling
