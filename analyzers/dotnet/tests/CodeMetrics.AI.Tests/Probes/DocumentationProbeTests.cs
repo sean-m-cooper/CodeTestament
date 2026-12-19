@@ -562,6 +562,39 @@ public class ClassA
         }
     }
 
+    [Theory]
+    [InlineData("architecture/overview.md", 1)]
+    [InlineData("guides/DeSiGn/services/overview.md", 1)]
+    [InlineData("Architecture/architecture-overview.md", 1)]
+    [InlineData("getting-started/overview.md", 0)]
+    [InlineData("redesign/overview.md", 0)]
+    [InlineData("architecture/diagram.png", 0)]
+    public void ArchitectureDoc_CountsMarkdownOnceByFilenameOrDirectory(string relativePath, int expectedCount)
+    {
+        var tempDir = TempDir();
+        try
+        {
+            var root = Path.Combine(tempDir, "architecture");
+            var docs = Path.Combine(root, "docs");
+            Directory.CreateDirectory(Path.Combine(docs, "design"));
+            var file = Path.Combine(docs, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "# Overview");
+            WriteLines(Path.Combine(root, "README.md"), 25);
+            File.WriteAllText(Path.Combine(root, "AGENTS.md"), "# Instructions");
+
+            var result = DocumentationProbe.Analyze(root, NoProjects());
+
+            var metrics = (JsonElement)result.Extra["documentationMetrics"]!;
+            metrics.GetProperty("architectureDocCount").GetInt32().Should().Be(expectedCount);
+            result.Score.Should().Be(expectedCount == 0 ? 9 : 10);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     // ── 18. TBD marker in docs file also counts as stale ─────────────────────
 
     [Fact]

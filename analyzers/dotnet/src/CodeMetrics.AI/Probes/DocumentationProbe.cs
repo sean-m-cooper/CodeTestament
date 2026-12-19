@@ -56,7 +56,11 @@ public static class DocumentationProbe
             {
                 var name = Path.GetFileNameWithoutExtension(file);
                 return name.Contains("architecture", StringComparison.OrdinalIgnoreCase) ||
-                       name.Contains("design", StringComparison.OrdinalIgnoreCase);
+                       name.Contains("design", StringComparison.OrdinalIgnoreCase) ||
+                       Path.GetRelativePath(docsDirectory, file)
+                           .Split(Path.DirectorySeparatorChar)
+                           .Any(segment => segment.Equals("architecture", StringComparison.OrdinalIgnoreCase) ||
+                                           segment.Equals("design", StringComparison.OrdinalIgnoreCase));
             });
     }
 
