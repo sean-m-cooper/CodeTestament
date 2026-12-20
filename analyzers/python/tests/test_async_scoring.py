@@ -164,6 +164,85 @@ class SessionStore:
                           source.replace("cls.clear()", "cls = other; cls.clear()")]:
             self.assertEqual(self.analyze(ambiguous)["summary"]["affectedOwners"], 0)
 
+    def test_async_receiver_is_linked_without_inheriting_its_score(self):
+        result = self.analyze("""import time
+class Worker:
+    async def dispatch(self):
+        await self.read()
+        await self.read()
+    async def read(self):
+        time.sleep(1)
+""")
+        self.assertEqual(result["summary"]["affectedOwners"], 1)
+        self.assertEqual(result["summary"]["ownersWithUnresolvedPaths"], 0)
+        self.assertEqual([r["member"] for r in result["functions"] if r["affected"]], ["Worker.read"])
+
+    def test_async_class_receiver_links_only_its_own_declared_method(self):
+        result = self.analyze("""import time
+class Other:
+    @classmethod
+    async def load(cls): time.sleep(1)
+class Store:
+    @classmethod
+    async def load(cls): pass
+    @classmethod
+    async def run(cls): await cls.load()
+class Middleware:
+    @property
+    def send(self): return self._send
+    async def run(self): await self.send()
+""")
+        rows = {row["member"]: row for row in result["functions"]}
+        self.assertEqual(rows["Store.run"]["unresolvedPaths"], [])
+        self.assertEqual(rows["Middleware.run"]["unresolvedPaths"][0]["reason"], "unresolved-member")
+        self.assertEqual([name for name, row in rows.items() if row["affected"]], ["Other.load"])
+
+    def test_direct_constructor_and_static_receivers_follow_eager_sync_work(self):
+        result = self.analyze("""import time
+class Worker:
+    def read(self): time.sleep(1)
+    @staticmethod
+    def write(): time.sleep(1)
+    async def dispatch(self): self.write()
+async def load():
+    worker = Worker()
+    worker.read()
+""")
+        self.assertEqual(result["summary"]["affectedOwners"], 2)
+
+    def test_constructed_receiver_requires_unique_unmodified_local_and_class(self):
+        source = "import time\nclass Worker:\n    def read(self): time.sleep(1)\n"
+        for body in ["w = Worker()\n    w = other\n    w.read()", "w = Worker()\n    w.read = other\n    w.read()",
+                     "Worker = other\n    w = Worker()\n    w.read()", "w = factory()\n    w.read()",
+                     "w = Worker()\n    [w.read() for w in workers]", "if enabled: w = Worker()\n    w.read()"]:
+            with self.subTest(body=body):
+                self.assertEqual(self.analyze(source + "async def run():\n    " + body)["summary"]["affectedOwners"], 0)
+        for cls in ["@decorator\nclass Worker:", "class Worker(Base):", "class Worker:\n    def __new__(cls): return other"]:
+            result = self.analyze(source.replace("class Worker:", cls) + "async def run():\n    w = Worker()\n    w.read()")
+            self.assertEqual(result["summary"]["affectedOwners"], 0)
+
+    def test_unrelated_setattr_preserves_dispatch_but_parameter_receivers_stay_unknown(self):
+        result = self.analyze("""from asgiref.sync import sync_to_async
+def change(obj): setattr(obj, name, value)
+async def run(client, fn):
+    await sync_to_async(client.save)()
+    await client.read()
+    await fn()
+""")
+        self.assertEqual(result["summary"]["unresolvedPathsByContext"],
+                         {"async-body": 2, "thread-helper-callback": 1, "wrapper-callback-reference": 1})
+        self.assertEqual(result["summary"]["unresolvedPathsByReason"]["reflective-or-cross-scope-binding"], 2)
+        plain = self.analyze("async def run(client, fn):\n    await client.read()\n    await fn()")
+        reasons = plain["summary"]["unresolvedPathsByReason"]
+        self.assertEqual((reasons["parameter-receiver"], reasons["parameter-callable"]), (1, 1))
+
+    def test_reflection_does_not_override_namespace_or_import_vetoes(self):
+        for mutation in ["exec(code)", "from plugin import *", "setattr(sync_to_async, name, value)",
+                         "def change(x): setattr(x, name, value)\nsync_to_async = other"]:
+            source = "from asgiref.sync import sync_to_async\n" + mutation + "\nasync def run(): await sync_to_async(work)()"
+            result = self.analyze(source)
+            self.assertNotIn("thread-helper-callback", result["summary"]["unresolvedPathsByContext"])
+
     def test_execution_context_matrix(self):
         prefix = "import time\nimport asyncio\nfrom functools import partial\nfrom asgiref.sync import sync_to_async\ndef work():\n    time.sleep(1)\n"
         cases = [

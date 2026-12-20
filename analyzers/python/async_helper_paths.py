@@ -61,6 +61,13 @@ class FilePaths:
                            "reason": (reference or {}).get("reason", "unsupported-callback"), "target": None})
             return
         key = reference["definition"]["ownerId"]
+        link_reason = {"unique-same-class-method": "same-class-method",
+                       "local-constructor-method": "constructed-method"}.get(reference.get("reason"), "bounded-lexical-definition")
+        if isinstance(self.nodes.get(key), ast.AsyncFunctionDef):
+            # The callee already has its own async row. Do not traverse it here.
+            traces.append({"path": path, "executionContext": execution, "status": "async-owner-link",
+                           "reason": link_reason, "target": None, "targetOwnerId": key})
+            return
         reason = None
         if key in visited:
             reason = "recursive-or-repeated-owner"
@@ -76,8 +83,22 @@ class FilePaths:
             traces.append({"path": path, "executionContext": execution, "status": "unresolved", "reason": reason, "target": None})
             return
         traces.append({"path": path, "executionContext": execution, "status": "local-helper-link",
-                       "reason": "same-class-method" if reference.get("reason") == "unique-same-class-method" else "bounded-lexical-definition", "target": None, "targetOwnerId": key})
+                       "reason": link_reason, "target": None, "targetOwnerId": key})
         self.walk(key, path, execution, visited | {key}, traces)
+
+    def unknown_reason(self, key, binding, local):
+        reason = (local or {}).get("reason", binding["reason"])
+        if reason not in {"not-a-direct-function-definition", "non-import-or-ambiguous-binding"}:
+            return reason
+        name, *attributes = binding["syntax"].split(".")
+        scope = self.bindings.scopes[self.nodes[key]]
+        args = scope.node.args
+        if len(scope.bindings.get(name, ())) != 1 or not any(
+                arg.arg == name for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs]):
+            return reason
+        if not attributes:
+            return "parameter-callable"
+        return "unresolved-member" if name in {"self", "cls"} else "parameter-receiver"
 
     def walk(self, key, prefix, execution, visited, traces):
         measurement, contexts, adapters = self.measure(key)
@@ -105,7 +126,7 @@ class FilePaths:
             elif call["category"] == "unresolved-call" and not (lexical["storedWrapper"] and
                     lexical["storedWrapper"]["status"] == "stored-wrapper-syntax"):
                 traces.append({"path": path, "executionContext": mode, "status": "unresolved",
-                               "reason": (local or {}).get("reason", lexical["unresolvedReason"]), "target": None})
+                               "reason": self.unknown_reason(key, call["binding"], local), "target": None})
             if lexical["callback"]:
                 callback = partial_callback(adapter["callbackPartial"]) or lexical["callback"]["reference"]
                 # Constructor callbacks are only references, never evidence of an invocation.
@@ -126,6 +147,7 @@ def summarize(rows):
                 trace["executionContext"] == "async-body" for trace in row["traces"]) for row in items) if items else None,
             "candidatePathsByContext": dict(sorted(Counter(trace["executionContext"] for trace in blocking).items())),
             "unresolvedPathsByReason": dict(sorted(Counter(trace["reason"] for trace in traces if trace["status"] == "unresolved").items())),
+            "asyncOwnerLinks": sum(trace["status"] == "async-owner-link" for trace in traces),
             "candidatePaths": len(blocking),
             "localHelperLinks": sum(trace["status"] == "local-helper-link" for trace in traces),
             "distinctBlockingSourceCalls": len({trace["path"][-1]["callId"] for trace in blocking})}

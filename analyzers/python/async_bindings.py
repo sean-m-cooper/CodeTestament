@@ -24,6 +24,8 @@ class Scope(ast.NodeVisitor):
         self.mutations = []
         self.redirected = set()
         self.dynamic = False
+        self.namespace_dynamic = False
+        self.attribute_targets = set()
         body = node.body if not isinstance(node, ast.Lambda) else [node.body]
         self.direct = set(body)
         if hasattr(node, "args"):
@@ -54,7 +56,7 @@ class Scope(ast.NodeVisitor):
     def visit_ImportFrom(self, node):
         for alias in node.names:
             if alias.name == "*":
-                self.dynamic = True
+                self.dynamic = self.namespace_dynamic = True
                 continue
             target = f"{node.module}.{alias.name}"
             self.bindings[alias.asname or alias.name].append(
@@ -104,6 +106,10 @@ class Scope(ast.NodeVisitor):
     def visit_Call(self, node):
         if isinstance(node.func, ast.Name) and node.func.id in {"exec", "eval", "globals", "locals", "setattr", "delattr"}:
             self.dynamic = True
+            if node.func.id in {"setattr", "delattr"} and node.args and isinstance(node.args[0], ast.Name):
+                self.attribute_targets.add(node.args[0].id)
+            else:
+                self.namespace_dynamic = True
         self.generic_visit(node)
 
     def visit_ListComp(self, node):
@@ -159,6 +165,9 @@ class Bindings(ast.NodeVisitor):
         entries = scope.bindings[root]
         return entries[0] if len(entries) == 1 else None
 
+    def reflective_veto(self, node, scope):
+        return self.dynamic
+
     def resolve(self, node, scope, *, shadowed=frozenset(), mutations=True):
         path = dotted(node)
         if path is None:
@@ -166,7 +175,7 @@ class Bindings(ast.NodeVisitor):
         root, *suffix = path.split(".")
         if root in shadowed:
             return None, "comprehension-local-binding"
-        if self.dynamic or root in self.redirected:
+        if root in self.redirected or self.reflective_veto(node, scope):
             return None, "reflective-or-cross-scope-binding"
         while scope:
             if root in scope.bindings:

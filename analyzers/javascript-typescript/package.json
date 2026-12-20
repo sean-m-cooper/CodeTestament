@@ -1,6 +1,6 @@
 {
   "name": "codetestament",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Deterministic code metrics and scorecard evidence for JavaScript, TypeScript, Python, and Rust",
   "license": "MIT",
   "type": "module",

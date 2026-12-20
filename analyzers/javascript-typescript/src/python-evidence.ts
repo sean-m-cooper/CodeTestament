@@ -19,10 +19,16 @@ import { scoreMethodComplexity, pythonCalibration } from "./python-complexity.js
 import { validateProject, type PythonProject } from "./python-project.js";
 import { scoreProject } from "./python-scoring.js";
 
-export const pythonVersion = "0.20.0";
-export const pythonRuleset = "python-scoped-nine-v5";
+export const pythonVersion = "0.21.0";
+export const pythonRuleset = "python-scoped-nine-v6";
 const currentProfile = { version: pythonVersion, ruleset: pythonRuleset, decomposition: true, scored: true, errorHandling: true, context: true, transfers: true, operations: true, asyncUsage: true, asyncContext: true, asyncAdapters: true, asyncScoring: true };
+const filesystemProfile = { ...currentProfile, version: "0.20.0", ruleset: "python-scoped-nine-v5" };
 const methodProfile = { ...currentProfile, version: "0.19.0", ruleset: "python-scoped-nine-v4" };
+function asyncFeatures(profile: typeof currentProfile) {
+  const receivers = profile === currentProfile;
+  const files = receivers || profile === filesystemProfile;
+  return { methods: files || profile === methodProfile, files, receivers };
+}
 const testingProfile = { ...currentProfile, version: "0.18.0", ruleset: "python-scoped-nine-v3" };
 const healthProfile = { ...currentProfile, version: "0.17.0", ruleset: "python-scoped-nine-v2" };
 const initialNine = { ...currentProfile, version: "0.16.0", ruleset: "python-scoped-nine-v1" };
@@ -77,11 +83,11 @@ function buildEvidence(profile: typeof currentProfile, facts: SourceFacts | null
   if (context && errorHandling) validateErrorContext(context, errorHandling);
   if (transfers && context) validateTransfers(transfers, context);
   if (operations && transfers) validateOperations(operations, transfers);
-  if (asyncReview && facts && decomposition) validateAsyncUsage(asyncReview, facts, subject, ids, decomposition, profile === currentProfile);
-  if (asyncContext && asyncReview) validateAsyncContext(asyncContext, asyncReview, profile === currentProfile || profile === methodProfile, profile === currentProfile);
+  if (asyncReview && facts && decomposition) validateAsyncUsage(asyncReview, facts, subject, ids, decomposition, asyncFeatures(profile).files);
+  if (asyncContext && asyncReview) validateAsyncContext(asyncContext, asyncReview, asyncFeatures(profile));
   if (asyncAdapters && asyncReview && asyncContext) validateAsyncAdapters(asyncAdapters, asyncReview, asyncContext);
-  if (asyncHelpers && asyncReview && asyncContext && asyncAdapters) validateAsyncHelpers(asyncHelpers, asyncReview, asyncContext, asyncAdapters, profile === currentProfile || profile === methodProfile, profile === currentProfile);
-  if (asyncScoring && asyncHelpers && asyncReview) validateAsyncScoring(asyncScoring, asyncHelpers, asyncReview, profile === currentProfile);
+  if (asyncHelpers && asyncReview && asyncContext && asyncAdapters) validateAsyncHelpers(asyncHelpers, asyncReview, asyncContext, asyncAdapters, asyncFeatures(profile));
+  if (asyncScoring && asyncHelpers && asyncReview) validateAsyncScoring(asyncScoring, asyncHelpers, asyncReview, asyncFeatures(profile).files);
   const complete = facts?.status === "complete" && duplication?.status === "complete" && coverage?.status === "complete" && (!profile.decomposition || decomposition?.status === "complete") && (!profile.errorHandling || errorHandling?.status === "complete") && (!profile.context || context?.status === "complete") && (!profile.transfers || transfers?.status === "complete") && (!profile.operations || operations?.status === "complete") && (!profile.asyncUsage || asyncReview?.status === "complete") && (!profile.asyncContext || asyncContext?.status === "complete") && (!profile.asyncAdapters || asyncAdapters?.status === "complete") && (!profile.asyncScoring || asyncHelpers?.status === "complete" && asyncScoring?.status === "complete") && !error;
   const dimensions = Object.fromEntries(dimensionKeys.map(key => [key, {
     status: "skipped", basis: profile.scored ? "Not measured by this Python analyzer." : "Not measured by the experimental Python analyzer.", findings: [],
@@ -117,9 +123,9 @@ function buildEvidence(profile: typeof currentProfile, facts: SourceFacts | null
       excludes: ["calibrated-dimension-score", "synchronous-owners", "runtime-performance", "resolved-receiver-types", "offloading-success", "complete-blocking-detection"] },
     findings: [], review: asyncReview, ...(profile.asyncContext ? { contextReview: asyncContext } : {}), ...(profile.asyncAdapters ? { adapterReview: asyncAdapters } : {}), ...(profile.asyncScoring ? { helperReview: asyncHelpers, asyncScoring } : {})
   };
-  if (profile.asyncScoring) dimensions.performanceAsync = scorePythonAsync(dimensions.performanceAsync, asyncScoring, complete, profile === currentProfile || profile === methodProfile, profile === currentProfile);
-  if ((profile === currentProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine) && complete) {
-    validateProject(project, facts, subject, ids, profile === currentProfile || profile === methodProfile ? 4 : profile === testingProfile ? 3 : profile === healthProfile ? 2 : 1);
+  if (profile.asyncScoring) dimensions.performanceAsync = scorePythonAsync(dimensions.performanceAsync, asyncScoring, complete, asyncFeatures(profile));
+  if ((profile === currentProfile || profile === filesystemProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine) && complete) {
+    validateProject(project, facts, subject, ids, profile === currentProfile || profile === filesystemProfile || profile === methodProfile ? 4 : profile === testingProfile ? 3 : profile === healthProfile ? 2 : 1);
     scoreProject(dimensions, project, facts, decomposition!, context!);
   }
   return { schemaVersion: 3, generatedAtUtc: new Date().toISOString(),
@@ -156,13 +162,13 @@ function buildEvidence(profile: typeof currentProfile, facts: SourceFacts | null
 /** Validate supported scoring and historical review contracts within the shared v3 envelope. */
 export function validatePythonEvidence(evidence: Evidence) {
   if (evidence.tool.ecosystem !== "python") return;
-  const profile = [currentProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile, decompositionProfile, coverageProfile].find(item => item.ruleset === evidence.analysis.ruleset);
+  const profile = [currentProfile, filesystemProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile, decompositionProfile, coverageProfile].find(item => item.ruleset === evidence.analysis.ruleset);
   // Adapter 0.15 was distributed under both brands. Never relabel historical reports.
-  const supportedName = evidence.tool.name === "CodeMetrics.AI.Python" && profile !== currentProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine ||
-    evidence.tool.name === "CodeTestament.Python" && (profile === currentProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine || profile === asyncScoreProfile);
+  const supportedName = evidence.tool.name === "CodeMetrics.AI.Python" && profile !== currentProfile && profile !== filesystemProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine ||
+    evidence.tool.name === "CodeTestament.Python" && (profile === currentProfile || profile === filesystemProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine || profile === asyncScoreProfile);
   if (!supportedName) throw new Error("Unsupported Python tool identity/profile.");
   if (!profile) {
-    if ([pythonVersion, methodProfile.version, testingProfile.version, healthProfile.version, initialNine.version, asyncScoreProfile.version, adapterProfile.version, asyncContextProfile.version, asyncProfile.version, operationProfile.version, transferProfile.version, contextProfile.version, handlerProfile.version, complexityProfile.version, decompositionProfile.version, coverageProfile.version].includes(evidence.tool.version) || evidence.dimensions.codeQuality.coverageReview !== undefined || evidence.dimensions.codeQuality.decomposition !== undefined ||
+    if ([pythonVersion, filesystemProfile.version, methodProfile.version, testingProfile.version, healthProfile.version, initialNine.version, asyncScoreProfile.version, adapterProfile.version, asyncContextProfile.version, asyncProfile.version, operationProfile.version, transferProfile.version, contextProfile.version, handlerProfile.version, complexityProfile.version, decompositionProfile.version, coverageProfile.version].includes(evidence.tool.version) || evidence.dimensions.codeQuality.coverageReview !== undefined || evidence.dimensions.codeQuality.decomposition !== undefined ||
         evidence.dimensions.performanceAsync.helperReview !== undefined || evidence.dimensions.performanceAsync.asyncScoring !== undefined || evidence.dimensions.performanceAsync.adapterReview !== undefined || evidence.dimensions.performanceAsync.contextReview !== undefined || evidence.dimensions.performanceAsync.review !== undefined || evidence.dimensions.errorHandling.operationReview !== undefined || evidence.dimensions.errorHandling.transferReview !== undefined || evidence.dimensions.errorHandling.contextReview !== undefined || evidence.dimensions.errorHandling.review !== undefined || evidence.dimensions.codeQuality.methodComplexity !== undefined || Object.values(evidence.dimensions).some(item => item.status === "scored"))
       throw new Error("Python review evidence requires its recorded supported ruleset.");
     return; // Historical producers without these extensions retain their original contract.
@@ -188,7 +194,7 @@ export function validatePythonEvidence(evidence: Evidence) {
   if (!evidence.analysis.runId || !evidence.analysis.auditId || evidence.analysis.calibration !== (profile.scored ? pythonCalibration : "uncalibrated") ||
       evidence.tool.version !== profile.version)
     throw new Error("Python evidence requires invocation IDs and matching versioned provenance.");
-  if (profile !== currentProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine && Object.entries(evidence.dimensions).some(([key, item]) => item.status === "scored" && (!profile.scored || key !== "codeQuality" && !(profile.asyncScoring && key === "performanceAsync")))) throw new Error("Only supported Python Method Complexity and Async/Blocking Usage can be scored.");
+  if (profile !== currentProfile && profile !== filesystemProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine && Object.entries(evidence.dimensions).some(([key, item]) => item.status === "scored" && (!profile.scored || key !== "codeQuality" && !(profile.asyncScoring && key === "performanceAsync")))) throw new Error("Only supported Python Method Complexity and Async/Blocking Usage can be scored.");
   const facts = evidence.dimensions.codeQuality.sourceFacts as SourceFacts | null;
   const duplication = evidence.dimensions.codeQuality.duplication as PythonDuplication | null;
   const coverage = evidence.dimensions.codeQuality.coverageReview as PythonCoverage | null;
@@ -219,12 +225,12 @@ export function validatePythonEvidence(evidence: Evidence) {
     if (profile.context) validateErrorContext(context, errorHandling!);
     if (profile.transfers) validateTransfers(transfers, context!);
     if (profile.operations) validateOperations(operations, transfers!);
-    if (profile.asyncUsage) validateAsyncUsage(asyncReview, facts, evidence.subject, { runId: evidence.analysis.runId, auditId: evidence.analysis.auditId }, decomposition!, profile === currentProfile);
-    if (profile.asyncContext) validateAsyncContext(asyncContext, asyncReview!, profile === currentProfile || profile === methodProfile, profile === currentProfile);
+    if (profile.asyncUsage) validateAsyncUsage(asyncReview, facts, evidence.subject, { runId: evidence.analysis.runId, auditId: evidence.analysis.auditId }, decomposition!, asyncFeatures(profile).files);
+    if (profile.asyncContext) validateAsyncContext(asyncContext, asyncReview!, asyncFeatures(profile));
     if (profile.asyncAdapters) validateAsyncAdapters(asyncAdapters, asyncReview!, asyncContext!);
     if (profile.asyncScoring) {
-      validateAsyncHelpers(asyncHelpers, asyncReview!, asyncContext!, asyncAdapters!, profile === currentProfile || profile === methodProfile, profile === currentProfile);
-      validateAsyncScoring(asyncScoring, asyncHelpers!, asyncReview!, profile === currentProfile);
+      validateAsyncHelpers(asyncHelpers, asyncReview!, asyncContext!, asyncAdapters!, asyncFeatures(profile));
+      validateAsyncScoring(asyncScoring, asyncHelpers!, asyncReview!, asyncFeatures(profile).files);
     }
   }
   if (evidence.analysis.status === "complete" && (facts?.status !== "complete" || duplication?.status !== "complete" || coverage?.status !== "complete" || (profile.decomposition && decomposition?.status !== "complete") || (profile.errorHandling && errorHandling?.status !== "complete") || (profile.context && context?.status !== "complete") || (profile.transfers && transfers?.status !== "complete") || (profile.operations && operations?.status !== "complete") || (profile.asyncUsage && asyncReview?.status !== "complete") || (profile.asyncContext && asyncContext?.status !== "complete") || (profile.asyncAdapters && asyncAdapters?.status !== "complete") || (profile.asyncScoring && (asyncHelpers?.status !== "complete" || asyncScoring?.status !== "complete")))) throw new Error("Complete Python evidence requires complete measurements.");
@@ -241,6 +247,6 @@ export function validatePythonEvidence(evidence: Evidence) {
 
 /** Historical previews and unavailable populations cannot participate in score comparisons. */
 export function supportsPythonComparison(evidence: Evidence) {
-  return [currentProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile].some(profile => evidence.tool.version === profile.version && evidence.analysis.ruleset === profile.ruleset) &&
+  return [currentProfile, filesystemProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile].some(profile => evidence.tool.version === profile.version && evidence.analysis.ruleset === profile.ruleset) &&
     evidence.analysis.calibration === pythonCalibration && evidence.dimensions.codeQuality.status === "scored";
 }

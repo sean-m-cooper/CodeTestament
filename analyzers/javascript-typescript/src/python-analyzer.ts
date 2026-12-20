@@ -1,6 +1,6 @@
 import { validateAsyncHelpers, validateAsyncScoring, type PythonAsyncHelpers, type PythonAsyncScoring } from "./python-async-scoring.js";
 import { validateAsyncAdapters, type PythonAsyncAdapters } from "./python-async-adapters.js";
-import { validateAsyncContext, type PythonAsyncContext } from "./python-async-context.js";
+import { currentAsyncFeatures, validateAsyncContext, type PythonAsyncContext } from "./python-async-context.js";
 import { validateAsyncUsage, type PythonAsyncUsage } from "./python-async-usage.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -87,9 +87,9 @@ export function analyzePython(options: PythonOptions) {
     validateTransfers(parsed.errorHandlingTransfers, parsed.errorHandlingContext);
     validateOperations(parsed.errorHandlingOperations, parsed.errorHandlingTransfers);
     validateAsyncUsage(parsed.asyncUsageReview, parsed.sourceFacts, subject, ids, parsed.decomposition, true);
-    validateAsyncContext(parsed.asyncContextReview, parsed.asyncUsageReview, true, true);
+    validateAsyncContext(parsed.asyncContextReview, parsed.asyncUsageReview, currentAsyncFeatures);
     validateAsyncAdapters(parsed.asyncAdapterReview, parsed.asyncUsageReview, parsed.asyncContextReview);
-    validateAsyncHelpers(parsed.asyncHelperReview, parsed.asyncUsageReview, parsed.asyncContextReview, parsed.asyncAdapterReview, true, true);
+    validateAsyncHelpers(parsed.asyncHelperReview, parsed.asyncUsageReview, parsed.asyncContextReview, parsed.asyncAdapterReview, currentAsyncFeatures);
     validateAsyncScoring(parsed.asyncScoring, parsed.asyncHelperReview, parsed.asyncUsageReview, true);
     asyncHelpers = parsed.asyncHelperReview;
     asyncScoring = parsed.asyncScoring;

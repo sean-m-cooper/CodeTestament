@@ -33,6 +33,26 @@ BUILTINS = set("len isinstance issubclass str int bool float bytes bytearray dic
 
 class Bindings(LexicalBindings):
     """Distinct bare imports of a package and its submodules bind the same root."""
+    def reflective_veto(self, node, scope):
+        # Only recover direct dispatch imports when reflection writes solely to
+        # function-local objects. Never infer a module attribute or method here.
+        if not self.dynamic or not isinstance(node, ast.Name):
+            return self.dynamic
+        if not hasattr(self, "_local_writes_only"):
+            self._local_writes_only = all(
+                not s.namespace_dynamic and all(
+                    isinstance(s.node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and name not in self.redirected and name in s.bindings
+                    and all(binding is None for binding in s.bindings[name])
+                    for name in s.attribute_targets)
+                for s in self.scopes.values())
+        if not self._local_writes_only:
+            return True
+        while scope and node.id not in scope.bindings:
+            scope = scope.parent
+        entry = self.import_binding(scope, node.id) if scope else None
+        return not entry or entry[0] not in OFFLOAD | {WRAPPER}
+
     def import_binding(self, scope, root):
         entries = scope.bindings[root]
         if len(entries) > 1 and all(entry and entry[0] == root for entry in entries):

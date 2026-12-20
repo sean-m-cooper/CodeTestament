@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { fingerprint } from "./python-error-context.js";
 import { keys, extent, type Extent } from "./python-async-context.js";
-import type { PythonAsyncContext } from "./python-async-context.js";
+import type { AsyncFeatures, PythonAsyncContext } from "./python-async-context.js";
 import type { PythonAsyncAdapters } from "./python-async-adapters.js";
 import { blockingCatalogue, type PythonAsyncUsage } from "./python-async-usage.js";
 import { scored, hash, type Dimension, type Finding } from "./evidence.js";
@@ -65,18 +65,21 @@ function envelope(report: PythonAsyncHelpers | PythonAsyncScoring, base: PythonA
   return true;
 }
 
-function helperCounts(rows: HelperOwner[]) {
+function helperCounts(rows: HelperOwner[], receivers: boolean) {
   const traces = rows.flatMap(row => row.traces), candidates = traces.filter(row => row.status === "blocking-candidate");
   return { asyncFunctions: rows.length, availability: rows.length ? "available" : "unavailable",
     functionsWithDirectOrHelperCandidates: rows.length ? rows.filter(row => row.traces.some(trace => trace.status === "blocking-candidate" && trace.executionContext === "async-body")).length : null,
     candidatePathsByContext: histogram(candidates.map(trace => trace.executionContext)),
     unresolvedPathsByReason: histogram(traces.filter(trace => trace.status === "unresolved").map(trace => trace.reason)),
+    ...(receivers ? { asyncOwnerLinks: traces.filter(t => t.status === "async-owner-link").length } : {}),
     candidatePaths: candidates.length, localHelperLinks: traces.filter(trace => trace.status === "local-helper-link").length,
     distinctBlockingSourceCalls: new Set(candidates.map(trace => trace.path.at(-1)!.callId)).size };
 }
 
-function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, PythonAsyncUsage["functions"][number]>, links: Map<string, Trace>, methods: boolean, blocking: string[]) {
-  keys(trace, ["path", "executionContext", "status", "reason", "target", ...(trace.status === "local-helper-link" ? ["targetOwnerId"] : [])]);
+function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, PythonAsyncUsage["functions"][number]>, links: Map<string, Trace>, features: AsyncFeatures) {
+  const { methods, files, receivers } = features;
+  const asyncLink = receivers && trace.status === "async-owner-link";
+  keys(trace, ["path", "executionContext", "status", "reason", "target", ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
   check(contexts.includes(trace.executionContext) && nonempty(trace.reason), "invalid execution context/reason");
   check(Array.isArray(trace.path) && trace.path.length > 0 && trace.path.length <= 4, "helper depth exceeded");
   const used = new Set<string>();
@@ -96,20 +99,23 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
       check(owner.functionKind === "FunctionDef", "helper must be synchronous");
     }
   }
-  if (trace.status === "blocking-candidate") check(blocking.includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
-  else if (trace.status === "local-helper-link") {
+  if (trace.status === "blocking-candidate") check(blockingCatalogue(files).includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
+  else if (trace.status === "local-helper-link" || asyncLink) {
     const target = owners.get(trace.targetOwnerId!);
     const source = trace.path.at(-1)!;
     const sameClass = methods && trace.reason === "same-class-method" && source.member.includes(".") &&
       source.member.split(".").slice(0, -1).join(".") === target?.member.split(".").slice(0, -1).join(".");
-    check(trace.target === null && target?.functionKind === "FunctionDef" && target.file === row.file &&
-      !used.has(target.id) && trace.path.length <= 3 && (sameClass ||
-        trace.reason === "bounded-lexical-definition" && target.line < source.line), "invalid local helper link");
+    check(trace.target === null && target?.functionKind === (asyncLink ? "AsyncFunctionDef" : "FunctionDef") &&
+      target.file === row.file && (asyncLink || (!used.has(target.id) && trace.path.length <= 3)) &&
+      (sameClass || (trace.reason === "bounded-lexical-definition" ||
+        receivers && trace.reason === "constructed-method" && target.member.split(".").length === 2) &&
+        target.line < source.line), "invalid local helper link");
   } else check(trace.status === "unresolved" && trace.target === null, "invalid unresolved trace");
 }
 
 /** Validate provenance, path/source identities and accounting; this is not independent AST replay. */
-export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, context: PythonAsyncContext, adapters: PythonAsyncAdapters, methods = false, files = false): asserts value is PythonAsyncHelpers {
+export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, context: PythonAsyncContext, adapters: PythonAsyncAdapters, features: AsyncFeatures): asserts value is PythonAsyncHelpers {
+  const { receivers } = features;
   keys(value, [...commonKeys, "asyncRowsSha256"]);
   const report = value as PythonAsyncHelpers;
   check(report.asyncRowsSha256 === fingerprint(base.functions), "async rows hash mismatch");
@@ -131,7 +137,7 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
     const contextual = new Map(context.functions.find(owner => owner.id === row.id)!.calls.map(call => [call.callId, call]));
     const adapted = new Map(adapters.functions.find(owner => owner.id === row.id)!.calls.map(call => [call.callId, call]));
     for (const trace of row.traces) {
-      validatePath(trace, row, owners, links, methods, blockingCatalogue(files));
+      validatePath(trace, row, owners, links, features);
       const identity = fingerprint(trace); check(!unique.has(identity), "duplicate trace"); unique.add(identity);
       const root = trace.path[0], call = calls.get(root.callId);
       check(call && isDeepStrictEqual(location(root), location(call)), "unknown root call");
@@ -147,7 +153,7 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
           { reference: partial, mode: call.executionContext },
           { reference: callback, mode: call.category === "offload-wrapper-construction" ? "wrapper-callback-reference" : callbackMode }
         ].some(item => item.reference?.status === "import-spelling" && item.reference.target === trace.target && item.mode === trace.executionContext), "callback catalogue observation has no matching reference/context");
-      } else if (trace.status === "local-helper-link") {
+      } else if (trace.status === "local-helper-link" || trace.status === "async-owner-link") {
         const old = contextual.get(call.id)!, adapter = adapted.get(call.id)!;
         const partial = adapter.partialCallee.partial?.callback?.reference;
         const callback = adapter.callbackPartial?.partial?.callback?.reference ?? old.callback?.reference;
@@ -158,6 +164,7 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
           { reference: callback, mode: call.category === "offload-wrapper-construction" ? "wrapper-callback-reference" : callbackMode }
         ];
         check((trace.reason === "same-class-method") === (old.localCallee?.reason === "unique-same-class-method"), "method link mismatch");
+        check((trace.reason === "constructed-method") === (old.localCallee?.reason === "local-constructor-method"), "constructor link mismatch");
         check(references.some(item => item.reference?.definition?.ownerId === trace.targetOwnerId && item.mode === trace.executionContext), "root helper link has no prior source reference");
       }
     }
@@ -166,8 +173,8 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
     else if (call.category === "unresolved-call")
       check(row.traces.some(trace => trace.path.length === 1 && trace.path[0].callId === call.id), "missing unresolved or linked root call");
   }
-  const expected = { ...helperCounts(report.functions), populations: Object.fromEntries([...new Set(report.functions.map(row => row.population))].sort()
-    .map(population => [population, helperCounts(report.functions.filter(row => row.population === population))])) };
+  const expected = { ...helperCounts(report.functions, receivers), populations: Object.fromEntries([...new Set(report.functions.map(row => row.population))].sort()
+    .map(population => [population, helperCounts(report.functions.filter(row => row.population === population), receivers)])) };
   same(report.summary, expected, "helper summary mismatch");
 }
 
@@ -233,9 +240,10 @@ export function validateAsyncScoring(value: unknown, base: PythonAsyncHelpers, u
   same(report.summary, asyncScoreSummary(report.functions, files), "async score/summary mismatch");
 }
 
-export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScoring | null, complete: boolean, methods = false, files = false): Dimension {
+export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScoring | null, complete: boolean, features: AsyncFeatures): Dimension {
+  const { methods, files, receivers } = features;
   const scope: Dimension["scope"] = { id: pythonAsyncPolicy, coverage: "partial",
-    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
+    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), ...(receivers ? ["local-receiver-links", "separate-async-owners"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
     excludes: ["test-support-generated-scoring", "runtime-performance", "complete-blocking-detection", "resolved-receiver-types", "cross-file-call-graphs", "business-correctness"] };
   const details = complete && report?.status === "complete" ? asyncScoreSummary(report.functions, files) : null;
   if (details?.score === null || !details) return { ...dimension, scope,

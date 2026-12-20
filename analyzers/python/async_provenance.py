@@ -26,6 +26,9 @@ class Provenance:
     def __init__(self, bindings, owners, file):
         self.bindings, self.owners, self.file = bindings, owners, file
         self.definitions, self.assignments = {}, {}
+        self.module = next(scope for scope in bindings.scopes.values() if isinstance(scope.node, ast.Module))
+        self.constructors = {node.name: bindings.scopes[node] for node in self.module.direct
+                             if isinstance(node, ast.ClassDef)}
         self.classes = {method: scope for scope in bindings.scopes.values()
                         if isinstance(scope.node, ast.ClassDef)
                         for method in scope.direct if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))}
@@ -74,38 +77,70 @@ class Provenance:
             scope = scope.parent
         return unresolved("no-local-definition")
 
-    def receiver_matches(self, method, cls, receiver):
-        if receiver == "self":
-            return not method.decorator_list
+    def method_kind(self, method, cls):
+        if not method.decorator_list:
+            return "instance"
         if len(method.decorator_list) != 1 or "builtins" in self.bindings.mutated_modules:
-            return False
-        decorator = method.decorator_list[0]
-        return (dotted(decorator) == "classmethod" and
-                self.bindings.resolve(decorator, cls)[1] == "no-lexical-import")
-
-    def same_class_method(self, call, scope, shadowed):
-        """Link explicit self calls or matched classmethod pairs declared in the same class."""
-        cls = self.classes.get(scope.node)
-        receiver = dotted(call.value) if isinstance(call, ast.Attribute) else None
-        if not cls or receiver not in {"self", "cls"}:
             return None
-        args = scope.node.args
-        positional = [*args.posonlyargs, *args.args]
-        if (not positional or positional[0].arg != receiver or not self.receiver_matches(scope.node, cls, receiver)
-                or len(scope.bindings[receiver]) != 1 or self.veto(receiver, shadowed)
-                or cls.node.decorator_list or cls.node.keywords or len(cls.bindings.get(call.attr, ())) != 1
+        decorator = method.decorator_list[0]
+        kind = dotted(decorator)
+        if kind in {"classmethod", "staticmethod"} and self.bindings.resolve(decorator, cls)[1] == "no-lexical-import":
+            return kind
+        return None
+
+    def method_reference(self, cls, call, kind, reason):
+        if (cls.node.decorator_list or cls.node.keywords or len(cls.bindings.get(call.attr, ())) != 1
                 or "__getattribute__" in cls.bindings or dotted(call) in self.writes
-                or f"{cls.node.name}.{call.attr}" in self.writes):
+                or f"{cls.node.name}.{call.attr}" in self.writes or f"self.{call.attr}" in self.writes):
             return None
         method = self.definitions[cls].get(call.attr)
-        if not isinstance(method, ast.FunctionDef) or not self.receiver_matches(method, cls, receiver):
+        if not method or self.method_kind(method, cls) not in {kind, "staticmethod"}:
             return None
-        key = usage.digest(f"{self.file}|{method.lineno}|{method.col_offset}|FunctionDef")
+        function_kind = type(method).__name__
+        key = usage.digest(f"{self.file}|{method.lineno}|{method.col_offset}|{function_kind}")
         if key not in self.owners:
             return None
-        return {"status": "local-definition", "reason": "unique-same-class-method",
+        return {"status": "local-definition", "reason": reason,
                 "definition": {"ownerId": key, "file": self.file, "member": self.owners[key]["member"],
-                               "functionKind": "FunctionDef", **usage.extent(method)}}
+                               "functionKind": function_kind, **usage.extent(method)}}
+
+    def constructed_method(self, call, scope, name, owner):
+        """A prior unique local assignment from a plain module-level class."""
+        assignment = self.assignments[scope].get(name)
+        if not assignment or not before(assignment, call):
+            return None
+        creation = assignment.value
+        if not isinstance(creation, ast.Call) or not isinstance(creation.func, ast.Name):
+            return None
+        class_name = creation.func.id
+        cls = self.constructors.get(class_name)
+        if (not cls or cls.node.bases or "__new__" in cls.bindings or class_name in self.bindings.redirected
+                or len(self.module.bindings[class_name]) != 1 or not before(cls.node, creation)):
+            return None
+        while scope is not self.module:
+            if not scope or class_name in scope.bindings:
+                return None
+            scope = scope.parent
+        link = self.method_reference(cls, call, "instance", "local-constructor-method")
+        if link:
+            link["constructionCallId"] = usage.fingerprint([owner, usage.extent(creation)])
+        return link
+
+    def receiver_method(self, call, scope, shadowed, owner):
+        if not isinstance(call, ast.Attribute) or not isinstance(call.value, ast.Name):
+            return None
+        name = call.value.id
+        if len(scope.bindings.get(name, ())) != 1 or self.veto(name, shadowed):
+            return None
+        if name not in {"self", "cls"}:
+            return self.constructed_method(call, scope, name, owner)
+        cls = self.classes.get(scope.node)
+        args = scope.node.args
+        positional = [*args.posonlyargs, *args.args]
+        kind = "instance" if name == "self" else "classmethod"
+        if not cls or not positional or positional[0].arg != name or self.method_kind(scope.node, cls) != kind:
+            return None
+        return self.method_reference(cls, call, kind, "unique-same-class-method")
 
     def wrapper(self, node, scope, shadowed, context, owner_id):
         veto = self.veto(node.id, shadowed)
@@ -151,7 +186,7 @@ class ContextCalls(usage.Calls):
             local = self.provenance.reference(node.func, self.scope, shadowed)
             wrapper, callback_node = self.provenance.wrapper(node.func, self.scope, shadowed, context, self.owner["id"])
         elif call["binding"]["reason"] == "non-import-or-ambiguous-binding":
-            local = self.provenance.same_class_method(node.func, self.scope, shadowed)
+            local = self.provenance.receiver_method(node.func, self.scope, shadowed, self.owner["id"])
         if callback_node is not None:
             # A stored wrapper's callback was evaluated at construction, outside a use-site comprehension.
             callback_shadowed = frozenset() if wrapper and wrapper["status"] == "stored-wrapper-syntax" else shadowed

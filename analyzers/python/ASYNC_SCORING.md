@@ -1,5 +1,30 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.21.0 receiver resolution
+
+A direct lexical reference or a matching method on `self` or `cls` can
+identify a selected async body. The terminal `async-owner-link` trace
+records its `targetOwnerId`. The analyzer stops there because the target
+already has its own row. Count these links under
+`performanceAsync.helperReview.summary.populations.production.asyncOwnerLinks`.
+A link can occur in a callback position and does not imply an await.
+
+- Accept plain instance methods, matched built-in `@classmethod` methods
+  and unshadowed built-in `@staticmethod` targets. Require a unique
+  declaration on the receiver's class and reject custom decorators,
+  ambiguous bindings and detected method replacements.
+- For `worker = Worker()` followed by `worker.save()`, require a unique
+  earlier local assignment and a plain module-level class in the same file
+  without bases, custom metaclass, decorators or `__new__`. Keep a link
+  to the construction call. This does not evaluate constructor side effects.
+- Keep direct imports of thread helpers and `sync_to_async` identifiable
+  when unrelated reflective writes target only function-local names
+  without import bindings. Namespace mutation and ambiguous imports still
+  prevent resolution. Eager argument evaluation remains separate.
+- Retain unresolved paths for injected callables and receivers, missing
+  members and dynamic dispatch. A method name alone cannot establish
+  blocking behavior. These paths incur no penalty.
+
 ## Python 0.20.0 filesystem detection
 
 The initial study below documents the seven original calls and scoring
