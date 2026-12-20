@@ -3,7 +3,7 @@ import { fingerprint } from "./python-error-context.js";
 import { keys, extent, type Extent } from "./python-async-context.js";
 import type { PythonAsyncContext } from "./python-async-context.js";
 import type { PythonAsyncAdapters } from "./python-async-adapters.js";
-import type { PythonAsyncUsage } from "./python-async-usage.js";
+import { blockingCatalogue, type PythonAsyncUsage } from "./python-async-usage.js";
 import { scored, hash, type Dimension, type Finding } from "./evidence.js";
 import { firstMatch } from "./scoring-decision.js";
 
@@ -13,7 +13,7 @@ export const asyncIntentPolicy = "adjacent-simple-statement-declared-blocking-pr
 const locationKeys = ["line", "column", "endLine", "endColumn"] as const;
 const identityKeys = ["id", "file", "member", "line", "population", "sourceSha256"] as const;
 const contexts = ["async-body", "thread-helper-callback", "wrapper-callback-reference", "deferred-generator-body"];
-const blocking = ["time.sleep", "subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "os.system", "urllib.request.urlopen"];
+
 export const asyncLadder = [
   { percent: 1, inclusive: false, score: 10 }, { percent: 2, inclusive: false, score: 9 },
   { percent: 5, inclusive: false, score: 8 }, { percent: 10, inclusive: true, score: 6 },
@@ -75,7 +75,7 @@ function helperCounts(rows: HelperOwner[]) {
     distinctBlockingSourceCalls: new Set(candidates.map(trace => trace.path.at(-1)!.callId)).size };
 }
 
-function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, PythonAsyncUsage["functions"][number]>, links: Map<string, Trace>, methods: boolean) {
+function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, PythonAsyncUsage["functions"][number]>, links: Map<string, Trace>, methods: boolean, blocking: string[]) {
   keys(trace, ["path", "executionContext", "status", "reason", "target", ...(trace.status === "local-helper-link" ? ["targetOwnerId"] : [])]);
   check(contexts.includes(trace.executionContext) && nonempty(trace.reason), "invalid execution context/reason");
   check(Array.isArray(trace.path) && trace.path.length > 0 && trace.path.length <= 4, "helper depth exceeded");
@@ -109,7 +109,7 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
 }
 
 /** Validate provenance, path/source identities and accounting; this is not independent AST replay. */
-export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, context: PythonAsyncContext, adapters: PythonAsyncAdapters, methods = false): asserts value is PythonAsyncHelpers {
+export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, context: PythonAsyncContext, adapters: PythonAsyncAdapters, methods = false, files = false): asserts value is PythonAsyncHelpers {
   keys(value, [...commonKeys, "asyncRowsSha256"]);
   const report = value as PythonAsyncHelpers;
   check(report.asyncRowsSha256 === fingerprint(base.functions), "async rows hash mismatch");
@@ -131,7 +131,7 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
     const contextual = new Map(context.functions.find(owner => owner.id === row.id)!.calls.map(call => [call.callId, call]));
     const adapted = new Map(adapters.functions.find(owner => owner.id === row.id)!.calls.map(call => [call.callId, call]));
     for (const trace of row.traces) {
-      validatePath(trace, row, owners, links, methods);
+      validatePath(trace, row, owners, links, methods, blockingCatalogue(files));
       const identity = fingerprint(trace); check(!unique.has(identity), "duplicate trace"); unique.add(identity);
       const root = trace.path[0], call = calls.get(root.callId);
       check(call && isDeepStrictEqual(location(root), location(call)), "unknown root call");
@@ -178,7 +178,7 @@ export function asyncOwnerScore(affected: number, eligible: number): number | nu
   return 0;
 }
 
-export function asyncScoreSummary(rows: Contribution[]) {
+export function asyncScoreSummary(rows: Contribution[], files = false) {
   const eligible = rows.filter(row => row.eligible), affected = eligible.filter(row => row.affected).length;
   const observations = eligible.flatMap(row => row.observations), unresolved = eligible.flatMap(row => row.unresolvedPaths);
   return { availability: eligible.length ? "available" : "unavailable", eligibleOwners: eligible.length, affectedOwners: affected,
@@ -187,10 +187,12 @@ export function asyncScoreSummary(rows: Contribution[]) {
     observationPathsByClassification: histogram(observations.map(item => item.classification)),
     distinctScoredSourceCalls: new Set(observations.filter(item => item.classification === "scored-signal").map(item => item.path.at(-1)!.callId)).size,
     ownersWithUnresolvedPaths: eligible.filter(row => row.unresolvedPaths.length).length,
+    ...(files ? { ownersWithUnresolvedEagerPaths: eligible.filter(row => row.unresolvedPaths.some(t => t.executionContext === "async-body")).length,
+      unresolvedPathsByContext: histogram(unresolved.map(t => t.executionContext)) } : {}),
     unresolvedPathsByReason: histogram(unresolved.map(item => item.reason)) };
 }
 
-export function validateAsyncScoring(value: unknown, base: PythonAsyncHelpers, usage: PythonAsyncUsage): asserts value is PythonAsyncScoring {
+export function validateAsyncScoring(value: unknown, base: PythonAsyncHelpers, usage: PythonAsyncUsage, files = false): asserts value is PythonAsyncScoring {
   keys(value, [...commonKeys, "helperRowsSha256"]);
   const report = value as PythonAsyncScoring;
   check(report.helperRowsSha256 === fingerprint(base.functions), "helper rows hash mismatch");
@@ -228,14 +230,14 @@ export function validateAsyncScoring(value: unknown, base: PythonAsyncHelpers, u
     }
     check(row.affected === (row.eligible && row.observations.some(item => item.classification === "scored-signal")), "affected owner mismatch");
   }
-  same(report.summary, asyncScoreSummary(report.functions), "async score/summary mismatch");
+  same(report.summary, asyncScoreSummary(report.functions, files), "async score/summary mismatch");
 }
 
-export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScoring | null, complete: boolean, methods = false): Dimension {
+export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScoring | null, complete: boolean, methods = false, files = false): Dimension {
   const scope: Dimension["scope"] = { id: pythonAsyncPolicy, coverage: "partial",
-    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
+    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
     excludes: ["test-support-generated-scoring", "runtime-performance", "complete-blocking-detection", "resolved-receiver-types", "cross-file-call-graphs", "business-correctness"] };
-  const details = complete && report?.status === "complete" ? asyncScoreSummary(report.functions) : null;
+  const details = complete && report?.status === "complete" ? asyncScoreSummary(report.functions, files) : null;
   if (details?.score === null || !details) return { ...dimension, scope,
     status: complete ? "skipped" : "failed", basis: complete ? "Async/Blocking Usage unavailable: no selected production async implementations." : "Python analysis incomplete; no async score is usable." };
   const findings: Finding[] = report!.functions.filter(row => row.observations.length).map(row => ({
@@ -248,10 +250,12 @@ export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScorin
       paths: row.observations, classification: row.affected ? "actionableSignal" : "reviewLead" }
   }));
   const decision = firstMatch(pythonAsyncPolicy, { eligibleOwners: details.eligibleOwners, affectedOwners: details.affectedOwners,
+    ...(files ? { ownersWithUnresolvedEagerPaths: details.ownersWithUnresolvedEagerPaths, unresolvedPathsByContext: details.unresolvedPathsByContext } : {}),
     ownersWithUnresolvedPaths: details.ownersWithUnresolvedPaths, unresolvedPathsByReason: details.unresolvedPathsByReason,
     ladder: asyncLadder, counting: "distinct-selected-production-async-owner", intentPolicy: asyncIntentPolicy },
     [{ id: "affectedOwnerRate", condition: "nonempty selected production async implementation population", matched: true, score: details.score, categories: ["pythonAsyncBlockingReview"] }]);
-  return { ...dimension, ...scored(decision, methods ?
+  return { ...dimension, ...scored(decision, files ?
+    `Detected blocking in ${details.affectedOwners}/${details.eligibleOwners} async bodies. ${details.ownersWithUnresolvedEagerPaths} have unresolved eager paths. Static catalogue only.` : methods ?
     `Detected blocking in ${details.affectedOwners}/${details.eligibleOwners} async bodies. ${details.ownersWithUnresolvedPaths} bodies have unresolved paths. Static catalogue only.` :
     "Partial static blocking-catalogue usage score. Unresolved paths are not nonblocking evidence; score does not measure runtime performance.",
     findings, details, finding => finding.observations.affected === true), scope };

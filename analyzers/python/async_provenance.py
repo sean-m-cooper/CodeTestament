@@ -74,21 +74,31 @@ class Provenance:
             scope = scope.parent
         return unresolved("no-local-definition")
 
-    def instance_method(self, call, scope, shadowed):
-        """Link only explicit instance calls to a unique plain method on this class."""
+    def receiver_matches(self, method, cls, receiver):
+        if receiver == "self":
+            return not method.decorator_list
+        if len(method.decorator_list) != 1 or "builtins" in self.bindings.mutated_modules:
+            return False
+        decorator = method.decorator_list[0]
+        return (dotted(decorator) == "classmethod" and
+                self.bindings.resolve(decorator, cls)[1] == "no-lexical-import")
+
+    def same_class_method(self, call, scope, shadowed):
+        """Link explicit self calls or matched classmethod pairs declared in the same class."""
         cls = self.classes.get(scope.node)
-        if not cls or not isinstance(call, ast.Attribute) or dotted(call.value) != "self":
+        receiver = dotted(call.value) if isinstance(call, ast.Attribute) else None
+        if not cls or receiver not in {"self", "cls"}:
             return None
         args = scope.node.args
         positional = [*args.posonlyargs, *args.args]
-        if (not positional or positional[0].arg != "self" or scope.node.decorator_list
-                or len(scope.bindings["self"]) != 1 or self.veto("self", shadowed)
+        if (not positional or positional[0].arg != receiver or not self.receiver_matches(scope.node, cls, receiver)
+                or len(scope.bindings[receiver]) != 1 or self.veto(receiver, shadowed)
                 or cls.node.decorator_list or cls.node.keywords or len(cls.bindings.get(call.attr, ())) != 1
                 or "__getattribute__" in cls.bindings or dotted(call) in self.writes
                 or f"{cls.node.name}.{call.attr}" in self.writes):
             return None
         method = self.definitions[cls].get(call.attr)
-        if not isinstance(method, ast.FunctionDef) or method.decorator_list:
+        if not isinstance(method, ast.FunctionDef) or not self.receiver_matches(method, cls, receiver):
             return None
         key = usage.digest(f"{self.file}|{method.lineno}|{method.col_offset}|FunctionDef")
         if key not in self.owners:
@@ -141,7 +151,7 @@ class ContextCalls(usage.Calls):
             local = self.provenance.reference(node.func, self.scope, shadowed)
             wrapper, callback_node = self.provenance.wrapper(node.func, self.scope, shadowed, context, self.owner["id"])
         elif call["binding"]["reason"] == "non-import-or-ambiguous-binding":
-            local = self.provenance.instance_method(node.func, self.scope, shadowed)
+            local = self.provenance.same_class_method(node.func, self.scope, shadowed)
         if callback_node is not None:
             # A stored wrapper's callback was evaluated at construction, outside a use-site comprehension.
             callback_shadowed = frozenset() if wrapper and wrapper["status"] == "stored-wrapper-syntax" else shadowed

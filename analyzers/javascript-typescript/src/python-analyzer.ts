@@ -86,11 +86,11 @@ export function analyzePython(options: PythonOptions) {
     validateErrorContext(parsed.errorHandlingContext, parsed.errorHandlingReview);
     validateTransfers(parsed.errorHandlingTransfers, parsed.errorHandlingContext);
     validateOperations(parsed.errorHandlingOperations, parsed.errorHandlingTransfers);
-    validateAsyncUsage(parsed.asyncUsageReview, parsed.sourceFacts, subject, ids, parsed.decomposition);
-    validateAsyncContext(parsed.asyncContextReview, parsed.asyncUsageReview, true);
+    validateAsyncUsage(parsed.asyncUsageReview, parsed.sourceFacts, subject, ids, parsed.decomposition, true);
+    validateAsyncContext(parsed.asyncContextReview, parsed.asyncUsageReview, true, true);
     validateAsyncAdapters(parsed.asyncAdapterReview, parsed.asyncUsageReview, parsed.asyncContextReview);
-    validateAsyncHelpers(parsed.asyncHelperReview, parsed.asyncUsageReview, parsed.asyncContextReview, parsed.asyncAdapterReview, true);
-    validateAsyncScoring(parsed.asyncScoring, parsed.asyncHelperReview, parsed.asyncUsageReview);
+    validateAsyncHelpers(parsed.asyncHelperReview, parsed.asyncUsageReview, parsed.asyncContextReview, parsed.asyncAdapterReview, true, true);
+    validateAsyncScoring(parsed.asyncScoring, parsed.asyncHelperReview, parsed.asyncUsageReview, true);
     asyncHelpers = parsed.asyncHelperReview;
     asyncScoring = parsed.asyncScoring;
     asyncAdapters = parsed.asyncAdapterReview;

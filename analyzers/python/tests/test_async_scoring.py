@@ -97,6 +97,73 @@ class Worker:
                 self.assertEqual(result["summary"]["affectedOwners"], 0)
                 self.assertEqual(result["summary"]["ownersWithUnresolvedPaths"], 1)
 
+    def test_filesystem_observations_use_lexical_evidence_and_count_each_owner_once(self):
+        result = self.analyze("""import os
+from os.path import exists as present
+from pathlib import Path as File
+class Store:
+    async def delete(self, name): self.remove(name)
+    def remove(self, name): os.unlink(name)
+async def check(filename):
+    path = File(filename)
+    if present(filename):
+        path.read_text()
+        File(filename).write_bytes(b"")
+        with open(filename) as handle:
+            handle.read()
+""")
+        self.assertEqual(result["summary"]["affectedOwners"], 2)
+        self.assertEqual(result["summary"]["distinctScoredSourceCalls"], 5)
+        targets = {item["target"] for row in result["functions"] for item in row["observations"]}
+        self.assertEqual(targets, {"os.unlink", "os.path.exists", "pathlib.Path.read_text",
+                                   "pathlib.Path.write_bytes", "builtins.open"})
+
+    def test_filesystem_never_infers_unknown_receivers_or_shadowed_names(self):
+        for source in [
+            "async def run(open): open(name)",
+            "from other import open\nasync def run(): open(name)",
+            "async def run(): return [open(name) for open in loaders]",
+            "async def run(client): await client.read_text()",
+            "from pathlib import Path\nasync def run(Path): Path(name).exists()",
+            "from pathlib import Path\nasync def run():\n    p = Path(name)\n    p = other\n    p.unlink()",
+            "import os\nasync def run(): return os.path.join(name, other)",
+            "import os\nasync def run(os): os.unlink(name)",
+            "import os\nasync def run(): return (os.stat(n) for n in items)",
+            "import os\nasync def run():\n    # Blocking required by the persistence protocol\n    os.stat(name)",
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(self.analyze(source)["summary"]["affectedOwners"], 0)
+
+    def test_offloaded_filesystem_and_eager_arguments_are_distinct(self):
+        report = self.analyze("""import anyio
+import anyio.to_thread
+from os import stat
+async def sent(): await anyio.to_thread.run_sync(stat, name)
+async def eager(): await anyio.to_thread.run_sync(handle, stat(name))
+async def opaque(client): await anyio.to_thread.run_sync(client.read, name)
+async def dynamic(client): return client.load()
+async def simple(items): return len(items)
+""")
+        summary = report["summary"]
+        self.assertEqual(summary["affectedOwners"], 1)
+        self.assertEqual(summary["ownersWithUnresolvedEagerPaths"], 1)
+        self.assertEqual(summary["unresolvedPathsByContext"], {"thread-helper-callback": 2, "async-body": 1})
+        self.assertEqual(summary["observationPathsByClassification"], {"excluded-execution-context": 1, "scored-signal": 1})
+
+    def test_class_helpers_require_two_unshadowed_classmethod_decorators(self):
+        source = """import os
+class SessionStore:
+    @classmethod
+    async def aclear(cls): cls.clear()
+    @classmethod
+    def clear(cls): os.listdir(folder)
+"""
+        self.assertEqual(self.analyze(source)["summary"]["affectedOwners"], 1)
+        for ambiguous in ["classmethod = custom\n" + source, source.replace("@classmethod", "@custom", 1),
+                          source.replace("@classmethod", "@staticmethod"), source.replace("@classmethod", ""),
+                          source.replace("cls.clear()", "cls = other; cls.clear()")]:
+            self.assertEqual(self.analyze(ambiguous)["summary"]["affectedOwners"], 0)
+
     def test_execution_context_matrix(self):
         prefix = "import time\nimport asyncio\nfrom functools import partial\nfrom asgiref.sync import sync_to_async\ndef work():\n    time.sleep(1)\n"
         cases = [

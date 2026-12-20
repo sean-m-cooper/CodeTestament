@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.19.0') {
+  if (evidence.tool.version === '0.20.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.19.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.20.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.19.0');
+  assert.equal(evidence.tool.version, '0.20.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.19.0');
+  assert.equal(evidence.tool.version, '0.20.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v4');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v5');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1698,4 +1698,49 @@ test('lock formats preserve runtime scope, version mismatch, provenance and ambi
   const mismatch = f.run().evidence.dimensions.dependencyManagement;
   assert.equal(mismatch.score, 4);
   assert.equal(mismatch.summary.lock.file, 'pylock.toml');
+});
+
+test('filesystem operations distinguish eager calls, documented intent and dispatched callbacks', t => {
+  const f = fixture(t);
+  f.write('worker.py', `import os
+import anyio
+import anyio.to_thread
+from pathlib import Path
+class Store:
+    async def delete(self, name): self.remove(name)
+    def remove(self, name): os.unlink(name)
+    @classmethod
+    async def aclear(cls): cls.clear()
+    @classmethod
+    def clear(cls): os.listdir(folder)
+async def save(name):
+    path = Path(name)
+    path.write_text("text")
+    return Path(name).stat()
+async def load(name): return open(name)
+async def dispatched(name): await anyio.to_thread.run_sync(os.stat, name)
+async def explained(name):
+    # Blocking is required for atomic replacement
+    os.replace(name, dest)
+async def unknown(client): return await client.read_text()
+async def simple(items): return len(items)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.eligibleOwners, 8);
+  assert.equal(d.asyncScoring.summary.affectedOwners, 4);
+  assert.equal(d.asyncScoring.summary.ownersWithUnresolvedEagerPaths, 1);
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'scored-signal': 5, 'excluded-execution-context': 1, 'documented-choice': 1 });
+  assert.equal(d.score, 0);
+  for (const change of [
+    item => { item.asyncScoring.summary.ownersWithUnresolvedEagerPaths = 0; },
+    item => { item.review.configuration.blockingCatalogue.pop(); },
+    item => { item.review.functions.find(row => row.member === 'load').measurement.calls[0].binding.syntax = 'custom_open'; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(copy.dimensions.performanceAsync);
+    assert.throws(() => validateEvidence(copy));
+  }
 });

@@ -1,5 +1,36 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.20.0 filesystem detection
+
+The initial study below documents the seven original calls and scoring
+ladder. The current adapter keeps that ladder and adds the catalogue in
+`async_usage.FILESYSTEM`. Each run retains the exact names under
+`performanceAsync.review.configuration.blockingCatalogue`.
+
+- Detect unshadowed `open`, explicitly imported file operations in `builtins`,
+  `io`, `os`, `os.path` and `shutil`, and selected `pathlib.Path` operations.
+  Imports can use aliases. Distinct unaliased imports of a package and its
+  submodules can share the same root after both imports.
+- Recognize a direct `Path(...)` receiver or a unique prior simple local
+  assignment from that constructor. Unknown receivers, reassigned variables
+  and arbitrary `.read()` calls cannot establish filesystem access. Pure
+  path operations such as `os.path.join` receive no deduction.
+- Follow direct `cls.method()` calls between uniquely declared methods with
+  matching unshadowed `@classmethod` decorators in the same class. Inherited
+  targets, custom decorators and rebound receivers stay unresolved.
+- Direct arguments run before dispatch. Passing `os.stat` into a recognized
+  thread helper is excluded. Calling `os.stat(path)` in the argument list
+  supplies eager evidence. Keep the existing exclusions for declared intent
+  and deferred work. A static match cannot determine actual latency.
+- A small set of unshadowed built-ins gets a distinct call category. This
+  identifies the callable only. It cannot establish the behavior of user
+  code invoked through it. Unresolved paths are reported by execution
+  context and as distinct async bodies with at least one eager unknown.
+  Unknowns do not affect the numerator. Production async bodies continue
+  to count once in the denominator.
+
+## Original scoring study
+
 Policy `python/async-blocking-owner-rate-v1` implements a standalone numeric score
 over the existing [async helper evidence](BEHAVIOR_REVIEW.md). It measures detected
 blocking usage in selected production async implementations. It does not measure

@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import uuid
 
-from async_bindings import Bindings, COMPREHENSIONS, DEFINITIONS, dotted
+from async_bindings import Bindings as LexicalBindings, COMPREHENSIONS, DEFINITIONS, dotted
 from duplication import digest, read_verified
 import source_facts
 
@@ -19,6 +19,30 @@ MAX_OWNERS = 100000
 MAX_CALLS = 100000
 BLOCKING = {"time.sleep", "subprocess.run", "subprocess.call", "subprocess.check_call",
             "subprocess.check_output", "os.system", "urllib.request.urlopen"}
+FILESYSTEM = {
+    "os": "access chmod chown close fdopen fsync fstat getcwd link listdir lstat mkdir makedirs open read readlink remove removedirs rename renames replace rmdir scandir stat statvfs symlink truncate unlink write".split(),
+    "os.path": "exists lexists isdir isfile islink ismount getsize getmtime getatime getctime samefile".split(),
+    "shutil": "copy copy2 copyfile copymode copystat copytree move rmtree disk_usage make_archive unpack_archive".split(),
+    "io": "open".split(),
+    "builtins": "open".split(),
+    "pathlib.Path": "open read_bytes read_text write_bytes write_text stat lstat exists is_file is_dir is_symlink is_mount mkdir rmdir touch unlink rename replace chmod resolve readlink samefile symlink_to hardlink_to".split(),
+}
+BLOCKING.update(f"{module}.{name}" for module, names in FILESYSTEM.items() for name in names)
+BUILTINS = set("len isinstance issubclass str int bool float bytes bytearray dict list set tuple frozenset range enumerate zip sorted reversed iter next getattr hasattr callable type super id object max min sum any all repr abs round Exception RuntimeError ValueError TypeError KeyError AttributeError AssertionError NotImplementedError StopIteration StopAsyncIteration OSError FileNotFoundError".split()) | {"open"}
+
+
+class Bindings(LexicalBindings):
+    """Distinct bare imports of a package and its submodules bind the same root."""
+    def import_binding(self, scope, root):
+        entries = scope.bindings[root]
+        if len(entries) > 1 and all(entry and entry[0] == root for entry in entries):
+            names = {alias.name for stmt in scope.direct if isinstance(stmt, ast.Import)
+                     for alias in stmt.names if not alias.asname and alias.name.split(".")[0] == root}
+            if len(names) == len(entries):
+                return root, max(entry[1] for entry in entries)
+        return super().import_binding(scope, root)
+
+
 OFFLOAD = {"asyncio.to_thread", "anyio.to_thread.run_sync", "starlette.concurrency.run_in_threadpool"}
 WRAPPER = "asgiref.sync.sync_to_async"
 
@@ -34,6 +58,9 @@ def extent(node):
 class Calls:
     def __init__(self, bindings, node, owner):
         self.bindings, self.scope, self.owner = bindings, bindings.scopes[node], owner
+        self.path_assignments = {stmt.targets[0].id: stmt.value for stmt in self.scope.direct
+                                 if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                                 and isinstance(stmt.targets[0], ast.Name) and isinstance(stmt.value, ast.Call)}
         self.rows = []
         self.awaits = Counter()
         self.yields = 0
@@ -41,6 +68,38 @@ class Calls:
     def resolve(self, node, shadowed):
         target, reason = self.bindings.resolve(node, self.scope, shadowed=shadowed)
         return {"syntax": dotted(node), "target": target, "status": "import-matched" if target else "unresolved", "reason": reason}
+
+    def path_method(self, node, shadowed):
+        if not isinstance(node, ast.Attribute) or node.attr not in FILESYSTEM["pathlib.Path"]:
+            return None
+        value = node.value
+        if isinstance(value, ast.Name):
+            name = value.id
+            if (name in shadowed or name in self.bindings.redirected or
+                    len(self.scope.bindings.get(name, ())) != 1 or
+                    any(dotted(write) == dotted(node) for write in self.scope.mutations)):
+                return None
+            value = self.path_assignments.get(name)
+            if value is None or (value.end_lineno, value.end_col_offset) >= (node.lineno, node.col_offset):
+                return None
+        if not isinstance(value, ast.Call):
+            return None
+        target, _ = self.bindings.resolve(value.func, self.scope, shadowed=shadowed)
+        if target == "pathlib.Path":
+            return f"pathlib.Path.{node.attr}"
+        return None
+
+    def callee(self, node, shadowed):
+        binding = self.resolve(node, shadowed)
+        if (binding["reason"] == "no-lexical-import" and binding["syntax"] in BUILTINS
+                and "builtins" not in self.bindings.mutated_modules):
+            return {**binding, "target": "builtins." + binding["syntax"],
+                    "status": "builtin", "reason": "unshadowed-builtin"}
+        if not binding["target"]:
+            method = self.path_method(node, shadowed)
+            if method:
+                return {**binding, "target": method, "status": "path-method", "reason": "path-constructor"}
+        return binding
 
     def callback(self, call, shadowed):
         value = call.args[0] if call.args and not isinstance(call.args[0], ast.Starred) else None
@@ -50,12 +109,14 @@ class Calls:
                 "evaluation": "eager-call-expression" if isinstance(value, ast.Call) else "callback-expression-only"}
 
     def record(self, node, context, shadowed, parent):
-        binding = self.resolve(node.func, shadowed)
+        binding = self.callee(node.func, shadowed)
         target = binding["target"]
         category = "other-import-call" if target else "unresolved-call"
         callback = None
         if target in BLOCKING:
             category = "blocking-call-candidate"
+        elif binding["status"] == "builtin":
+            category = "other-builtin-call"
         elif target in OFFLOAD or target == WRAPPER:
             category = "offload-call" if target in OFFLOAD else "offload-wrapper-construction"
             callback = self.callback(node, shadowed)
@@ -194,7 +255,7 @@ def review(target, facts, *, run_id=None, audit_id=None):
               "subject": {"root": str(root), "entryPoint": str(target)},
               "sourceFactsProducer": facts["producer"], "sourceFactsPolicy": facts["measurementPolicy"],
               "selection": facts["selection"], "status": facts["status"], "diagnostics": list(facts["diagnostics"]),
-              "scope": "Selected async bodies, exclusive of nested definitions and declaration expressions. Import spelling only; no runtime identity, reachability, duration, offload-success, safety, defect, or score claim. Synchronous owners excluded; deferred generator calls separate. Unmatched calls unresolved.",
+              "scope": "Selected async bodies, exclusive of nested definitions and declaration expressions. Lexical imports, unshadowed built-ins and bounded Path constructors only; no runtime identity, reachability, duration, offload-success, safety, defect, or score claim. Synchronous owners excluded; deferred generator calls separate. Unmatched calls unresolved.",
               "functions": [], "summary": None}
     if facts["status"] != "complete":
         return report

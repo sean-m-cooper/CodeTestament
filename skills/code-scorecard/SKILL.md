@@ -73,7 +73,7 @@ Display `performanceAsync` as **Async/Blocking Usage**. It evaluates asynchronou
 
 ## JavaScript/TypeScript evidence
 
-For the 0.7.0 through 0.9.3 nine-dimension ruleset, read [JS/TS scoring and reporting](javascript-typescript.md). Preserve version-specific behavior: the following historical constraints describe 0.4.0 through 0.6.x unless stated otherwise.
+For the 0.7.0 through 0.9.4 nine-dimension ruleset, read [JS/TS scoring and reporting](javascript-typescript.md). Preserve version-specific behavior: the following historical constraints describe 0.4.0 through 0.6.x unless stated otherwise.
 
 When `dependencyManagement.dependencyInventory` is present, report npm or pnpm lockfile coverage and its gaps. Count grouped package/version/source identities separately from installation/snapshot locations and workspace uses; distinguish direct/transitive and production/development/optional/peer paths. pnpm peer variants retain their contexts without becoming separate package/version counts; catalog uses retain both the declaration and `resolvedRange`. For two-document pnpm locks, `projectDocument: 2` selects the project graph and `environmentDocument: excluded` means package-manager/config tooling was outside scope. Inventory `complete` describes the supported lockfile graph, not an installed or runtime-verified application. Unsupported managers/formats, stale locks, missing versions, and private/other sources are assessment gaps, not quality deductions. Integrity-only pnpm records do not establish public-registry provenance; unavailable registry observations must not become zero vulnerabilities.
 
@@ -99,11 +99,11 @@ For Cargo.toml crates/workspaces, read [Rust setup, scoring and reporting](rust.
 
 Read [python.md](python.md) and check the actual producer version before reporting. Use only validated dimensions with `status: scored`. Show the number scored out of nine beside the mean. Respect documented choices and do not invent Python CMAI codes.
 
-**Python 0.18.0 and 0.19.0** report direct and delegated checks separately. Include the assessed, conditional, skipped and placeholder counts. A high static Testing score cannot establish broad coverage or successful execution.
+**Python 0.18.0 through 0.20.0** report direct and delegated checks separately. Include the assessed, conditional, skipped and placeholder counts. A high static Testing score cannot establish broad coverage or successful execution.
 
-**Python 0.17.0 through 0.19.0** require assessable calls for Security and runtime source, lock or advisory checks for Dependency Management. Report the assessed and unresolved counts. A skipped dimension contributes nothing to the mean. Only report advisory observations from the supplied dated snapshot.
+**Python 0.17.0 through 0.20.0** require assessable calls for Security and runtime source, lock or advisory checks for Dependency Management. Report the assessed and unresolved counts. A skipped dimension contributes nothing to the mean. Only report advisory observations from the supplied dated snapshot.
 
-**Python 0.16.0 through 0.19.0** support all nine dimensions with partial scopes. Show the supplied Complexity & Decomposition score and both available components. For Error Handling, report unexplained empty handlers, eligible handlers and unresolved exclusions. For Async/Blocking Usage, report affected and eligible owners plus unresolved paths. Describe dependency source integrity separately from package health. Never infer runtime safety, coverage or successful tests.
+**Python 0.16.0 through 0.20.0** support all nine dimensions with partial scopes. Show the supplied Complexity & Decomposition score and both available components. For Error Handling, report unexplained empty handlers, eligible handlers and unresolved exclusions. For Async/Blocking Usage, report affected and eligible owners plus unresolved paths. From 0.20.0 distinguish eager unknowns from offloaded and deferred paths. Describe dependency source integrity separately from package health. Never infer runtime safety, coverage or successful tests.
 
 **Python 0.15.0** supports only Method Complexity and Async/Blocking Usage. Error Handling and Decomposition remain review-only in that version. No eligible async owners means unavailable in both versions.
 

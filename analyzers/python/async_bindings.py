@@ -155,6 +155,10 @@ class Bindings(ast.NodeVisitor):
     visit_ClassDef = visit_Module
     visit_Lambda = visit_Module
 
+    def import_binding(self, scope, root):
+        entries = scope.bindings[root]
+        return entries[0] if len(entries) == 1 else None
+
     def resolve(self, node, scope, *, shadowed=frozenset(), mutations=True):
         path = dotted(node)
         if path is None:
@@ -166,10 +170,10 @@ class Bindings(ast.NodeVisitor):
             return None, "reflective-or-cross-scope-binding"
         while scope:
             if root in scope.bindings:
-                entries = scope.bindings[root]
-                if len(entries) != 1 or entries[0] is None:
+                entry = self.import_binding(scope, root)
+                if entry is None:
                     return None, "non-import-or-ambiguous-binding"
-                target, line = entries[0]
+                target, line = entry
                 if node.lineno <= line:
                     return None, "import-not-before-use"
                 target = ".".join([target, *suffix])

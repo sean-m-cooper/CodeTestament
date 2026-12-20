@@ -7,6 +7,18 @@ import { fingerprint } from "./python-error-context.js";
 
 export const asyncUsagePolicy = "python/async-owned-calls-review-v1";
 const blocking = ["os.system", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "subprocess.run", "time.sleep", "urllib.request.urlopen"];
+const filesystem: Record<string, string> = {
+  "os": "access chmod chown close fdopen fsync fstat getcwd link listdir lstat mkdir makedirs open read readlink remove removedirs rename renames replace rmdir scandir stat statvfs symlink truncate unlink write",
+  "os.path": "exists lexists isdir isfile islink ismount getsize getmtime getatime getctime samefile",
+  "shutil": "copy copy2 copyfile copymode copystat copytree move rmtree disk_usage make_archive unpack_archive",
+  "io": "open",
+  "builtins": "open",
+  "pathlib.Path": "open read_bytes read_text write_bytes write_text stat lstat exists is_file is_dir is_symlink is_mount mkdir rmdir touch unlink rename replace chmod resolve readlink samefile symlink_to hardlink_to"
+};
+const builtinNames = new Set("len isinstance issubclass str int bool float bytes bytearray dict list set tuple frozenset range enumerate zip sorted reversed iter next getattr hasattr callable type super id object max min sum any all repr abs round Exception RuntimeError ValueError TypeError KeyError AttributeError AssertionError NotImplementedError StopIteration StopAsyncIteration OSError FileNotFoundError open".split(" "));
+const expanded = [...blocking, ...Object.entries(filesystem).flatMap(([module, names]) =>
+  names.split(" ").map(name => module + "." + name))].sort();
+export function blockingCatalogue(files: boolean) { return files ? expanded : blocking; }
 const offload = ["anyio.to_thread.run_sync", "asyncio.to_thread", "starlette.concurrency.run_in_threadpool"];
 const wrapper = "asgiref.sync.sync_to_async";
 const unresolved = ["dynamic-callee-expression", "comprehension-local-binding", "reflective-or-cross-scope-binding", "non-import-or-ambiguous-binding", "import-not-before-use", "imported-module-attribute-write", "no-lexical-import"];
@@ -38,10 +50,17 @@ const nonempty = (value: unknown): value is string => typeof value === "string" 
 const pathSyntax = (value: unknown): value is string => nonempty(value) && value.split(".").every(part => part.trim() === part && part.length > 0 && !/[\s()\[\]]/u.test(part));
 const histogram = (items: string[]) => Object.fromEntries([...new Set(items)].sort().map(key => [key, items.filter(value => value === key).length]));
 
-function binding(value: Binding, wrapped = false) {
+function binding(value: Binding, wrapped = false, files = false) {
   keys(value, ["syntax", "target", "status", "reason"]);
   requireValue(value.syntax === null || pathSyntax(value.syntax), "invalid callee spelling");
-  if (value.status === "import-matched") {
+  if (files && !wrapped && value.status === "builtin") {
+    requireValue(value.reason === "unshadowed-builtin" && value.syntax && builtinNames.has(value.syntax) &&
+      value.target === "builtins." + value.syntax, "invalid builtin call");
+  } else if (files && !wrapped && value.status === "path-method") {
+    requireValue(value.reason === "path-constructor" && value.target?.startsWith("pathlib.Path.") &&
+      expanded.includes(value.target) && (value.syntax === null ||
+        value.syntax.split(".").length === 2 && value.syntax.split(".")[1] === value.target.split(".")[2]), "invalid Path call");
+  } else if (value.status === "import-matched") {
     requireValue(pathSyntax(value.target) && value.syntax !== null, "matched import must have a target and spelling");
     requireValue(value.reason === (wrapped ? "immediate-import-matched-wrapper-syntax" : "import-spelling-only"), "invalid match reason");
   } else {
@@ -77,7 +96,7 @@ function counts(rows: Owner[]) {
       call.category === "blocking-call-candidate" && call.executionContext === "async-body")).length : null };
 }
 
-function callEvidence(call: Call, row: Owner, used: Set<string>) {
+function callEvidence(call: Call, row: Owner, used: Set<string>, files: boolean) {
   keys(call, ["id", "line", "column", "endLine", "endColumn", "executionContext", "category", "binding", "directlyAwaited", "callback", "disposition"]);
   requireValue([call.line, call.column, call.endLine, call.endColumn].every(integer) && call.line >= row.line && call.endLine <= row.endLine &&
     (call.endLine > call.line || call.endLine === call.line && call.endColumn > call.column), "invalid call extent");
@@ -86,9 +105,10 @@ function callEvidence(call: Call, row: Owner, used: Set<string>) {
   used.add(call.id);
   requireValue(["async-body", "deferred-generator-body"].includes(call.executionContext) && typeof call.directlyAwaited === "boolean" && call.disposition === "review-only", "call context/disposition mismatch");
   const wrapped = call.category === "offload-wrapped-invocation";
-  binding(call.binding, wrapped);
+  binding(call.binding, wrapped, files);
   const target = call.binding.target;
-  const category = target === null ? "unresolved-call" : blocking.includes(target) ? "blocking-call-candidate" :
+  const category = target === null ? "unresolved-call" : blockingCatalogue(files).includes(target) ? "blocking-call-candidate" :
+    call.binding.status === "builtin" ? "other-builtin-call" :
     offload.includes(target) ? "offload-call" : target === wrapper ? (wrapped ? "offload-wrapped-invocation" : "offload-wrapper-construction") : "other-import-call";
   requireValue(call.category === category, "call category does not match the catalogue");
   if (call.category.startsWith("offload-")) {
@@ -105,7 +125,7 @@ function callEvidence(call: Call, row: Owner, used: Set<string>) {
 }
 
 /** Validate identity, catalogue coherence and accounting, not runtime resolution or independent AST semantics. */
-export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: Evidence["subject"], ids: { runId: string; auditId: string }, decomposition: PythonDecomposition): asserts value is PythonAsyncUsage {
+export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: Evidence["subject"], ids: { runId: string; auditId: string }, decomposition: PythonDecomposition, filesEnabled = false): asserts value is PythonAsyncUsage {
   keys(value, ["schemaVersion", "artifactKind", "producer", "generatedAtUtc", "runId", "auditId", "policy", "configuration", "configurationFingerprint", "subject", "sourceFactsProducer", "sourceFactsPolicy", "selection", "status", "diagnostics", "scope", "functions", "summary"]);
   const report = value as PythonAsyncUsage;
   requireValue(report.schemaVersion === 1 && report.artifactKind === "experimental-python-async-usage-review" && report.policy === asyncUsagePolicy &&
@@ -115,7 +135,7 @@ export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: 
   requireValue(isDeepStrictEqual(report.subject, { root: subject.root, entryPoint: target }) && isDeepStrictEqual(report.selection, facts.selection) &&
     isDeepStrictEqual(report.sourceFactsProducer, facts.producer) && report.sourceFactsPolicy === facts.measurementPolicy, "source provenance mismatch");
   const configuration = { policy: asyncUsagePolicy, selectionFingerprint: facts.selection!.configurationFingerprint, parserVersion: facts.producer.parserVersion,
-    maxOwners: 100000, maxCalls: 100000, blockingCatalogue: blocking, offloadCatalogue: offload, wrapperCatalogue: [wrapper] };
+    maxOwners: 100000, maxCalls: 100000, blockingCatalogue: blockingCatalogue(filesEnabled), offloadCatalogue: offload, wrapperCatalogue: [wrapper] };
   requireValue(isDeepStrictEqual(report.configuration, configuration) && report.configurationFingerprint === fingerprint(configuration), "configuration mismatch");
   requireValue(nonempty(report.scope) && typeof report.generatedAtUtc === "string" && Number.isFinite(Date.parse(report.generatedAtUtc)), "missing scope/time");
   requireValue(Array.isArray(report.functions) && Array.isArray(report.diagnostics), "collections required");
@@ -149,7 +169,7 @@ export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: 
     requireValue(["coroutine", "async-generator"].includes(measurement.kind) && Array.isArray(measurement.calls), "invalid async measurement");
     requireValue(measurement.awaitExpressions !== null && typeof measurement.awaitExpressions === "object" && !Array.isArray(measurement.awaitExpressions), "await histogram required");
     for (const [key, count] of Object.entries(measurement.awaitExpressions)) requireValue(["async-body", "deferred-generator-body"].includes(key) && integer(count) && count > 0, "invalid await count");
-    for (const call of measurement.calls) callEvidence(call, row, calls);
+    for (const call of measurement.calls) callEvidence(call, row, calls, filesEnabled);
     for (const context of ["async-body", "deferred-generator-body"]) requireValue(measurement.calls.filter(call => call.executionContext === context && call.directlyAwaited).length <= (measurement.awaitExpressions[context] ?? 0), "direct-await accounting mismatch");
     requireValue(calls.size <= 100000, "call budget exceeded");
   }
