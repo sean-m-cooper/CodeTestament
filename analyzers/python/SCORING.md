@@ -1,6 +1,6 @@
-# Python scoring, adapter 0.18.0
+# Python scoring, adapter 0.19.0
 
-The `python-scoped-nine-v3` ruleset supports nine partial dimensions.
+The `python-scoped-nine-v4` ruleset supports nine partial dimensions.
 Only scored dimensions enter the mean. Always show the actual count and any missing inputs.
 This is an initial policy, without calibration across languages.
 
@@ -27,7 +27,19 @@ Scores round half up to one decimal. Findings explain aggregate inputs and never
 deduct twice. Project measurements are retained under `architecture.projectMetrics`
 and bound to the selection and invocation. The reader checks their consistency
 and replays scoring offline. It cannot authenticate a rewritten artifact.
-Historical 0.15.0, 0.16.0 and 0.17.0 evidence retains its original policies. Start a fresh baseline for 0.18.0.
+Historical 0.15.0, 0.16.0, 0.17.0 and 0.18.0 evidence retains its original policies. Start a fresh baseline for 0.19.0.
+
+## Async helper applicability
+
+From 0.19.0 the bounded helper search includes direct `self.method()` calls
+to a unique undecorated synchronous method declared in the same class.
+This includes methods declared later in the class. The existing depth limit,
+execution context, intent exclusions and per-async-body ladder still apply.
+Shadowing, visible writes to the receiver method, custom attribute lookup,
+inherited-only methods and ambiguous bindings supply no inferred target.
+A source link cannot establish runtime dispatch. Report affected bodies,
+eligible bodies and bodies with unresolved paths together. Unknowns incur
+no deduction. The catalogue still excludes general filesystem operations.
 
 ## Testing applicability
 

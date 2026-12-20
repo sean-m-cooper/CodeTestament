@@ -9,7 +9,7 @@ import { discover } from '../run-scorecard.mjs';
 
 test('installed Rust package supports discovery, nine scores, source safety and compatible gates', { timeout: 180_000 }, () => {
   const archive = process.env.SCORECARD_NPM_PACKAGE;
-  assert.ok(archive, 'Supply the local 0.9.2 candidate.');
+  assert.ok(archive, 'Supply the local 0.9.3 candidate.');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rust-skill-'));
   try {
     const root = path.join(temp, 'repo'); fs.mkdirSync(path.join(root, 'src'), { recursive: true });
@@ -20,7 +20,7 @@ test('installed Rust package supports discovery, nine scores, source safety and 
     assert.deepEqual(discover(root, 'rust'), [path.join(root, 'Cargo.toml')]);
     const runner = fileURLToPath(new URL('../run-scorecard.mjs', import.meta.url));
     const invoke = extra => {
-      const child = spawnSync(process.execPath, [runner, '--repo', root, '--ecosystem', 'rust', '--npm-tool', 'codetestament@0.9.2',
+      const child = spawnSync(process.execPath, [runner, '--repo', root, '--ecosystem', 'rust', '--npm-tool', 'codetestament@0.9.3',
         '--npm-package', archive, '--cache', path.join(temp, 'cache'), ...extra], { encoding: 'utf8', timeout: 150_000, windowsHide: true });
       assert.equal(child.status, 0, child.stderr + child.stdout);
       return JSON.parse(child.stdout).results[0];

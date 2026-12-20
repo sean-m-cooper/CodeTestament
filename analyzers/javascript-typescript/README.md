@@ -218,7 +218,7 @@ an assessable population. Decomposition remains unscored.
 
 ## Experimental Python command in development builds
 
-This development package bundles Python adapter 0.18.0. See [Python scoring](dist/python/SCORING.md) in the installed package for all nine partial scopes, eligibility, exclusions and scoring rules. Use Node.js 20+ and Python 3.12. Run `codetestament-python --project ./pyproject.toml --scorecard-output evidence.json` and `codetestament-evidence --input evidence.json --inspect-output inspection.json`. Only the separate coverage collector executes tests. Published 0.8.0 packages use adapter 0.15.0 with two possible scores.
+This development package bundles Python adapter 0.19.0. See [Python scoring](dist/python/SCORING.md) in the installed package for all nine partial scopes, eligibility, exclusions and scoring rules. Use Node.js 20+ and Python 3.12. Run `codetestament-python --project ./pyproject.toml --scorecard-output evidence.json` and `codetestament-evidence --input evidence.json --inspect-output inspection.json`. Only the separate coverage collector executes tests. Published 0.8.0 packages use adapter 0.15.0 with two possible scores.
 
 
 

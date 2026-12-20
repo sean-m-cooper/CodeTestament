@@ -87,9 +87,9 @@ export function analyzePython(options: PythonOptions) {
     validateTransfers(parsed.errorHandlingTransfers, parsed.errorHandlingContext);
     validateOperations(parsed.errorHandlingOperations, parsed.errorHandlingTransfers);
     validateAsyncUsage(parsed.asyncUsageReview, parsed.sourceFacts, subject, ids, parsed.decomposition);
-    validateAsyncContext(parsed.asyncContextReview, parsed.asyncUsageReview);
+    validateAsyncContext(parsed.asyncContextReview, parsed.asyncUsageReview, true);
     validateAsyncAdapters(parsed.asyncAdapterReview, parsed.asyncUsageReview, parsed.asyncContextReview);
-    validateAsyncHelpers(parsed.asyncHelperReview, parsed.asyncUsageReview, parsed.asyncContextReview, parsed.asyncAdapterReview);
+    validateAsyncHelpers(parsed.asyncHelperReview, parsed.asyncUsageReview, parsed.asyncContextReview, parsed.asyncAdapterReview, true);
     validateAsyncScoring(parsed.asyncScoring, parsed.asyncHelperReview, parsed.asyncUsageReview);
     asyncHelpers = parsed.asyncHelperReview;
     asyncScoring = parsed.asyncScoring;

@@ -154,7 +154,7 @@ def collect(target, facts, run_id, audit_id, advisory_file=None):
         elif record["category"] == "test" and record["reason"] in {"test-path-convention", "explicit-test-path"}:
             tests.append(test_row(root, record, inventory))
     inventory.resolve()
-    return {"status": "complete", "version": 3, "runId": run_id, "auditId": audit_id,
+    return {"status": "complete", "version": 4, "runId": run_id, "auditId": audit_id,
             "selectionFingerprint": facts["selection"]["configurationFingerprint"],
             "modules": modules, "tests": tests,
             "documentation": {"status": "single-file"} if single else documentation(root),

@@ -6,7 +6,7 @@ import type { Evidence } from "./evidence.js";
 
 type Absent = { status: "single-file" | "unavailable" | "missing" };
 export interface PythonProject {
-  status: "complete"; version: 1 | 2 | 3; runId: string; auditId: string; selectionFingerprint: string;
+  status: "complete"; version: 1 | 2 | 3 | 4; runId: string; auditId: string; selectionFingerprint: string;
   modules: {
     file: string; sha256: string; imports: string[];
     security: { api?: string; status?: string; reason?: string; kind: string; line: number; column: number }[];
@@ -72,8 +72,8 @@ const validator = (version: number) => new Ajv2020().compile<PythonProject>(obje
   })),
   tests: array(object({
     file: text, sha256: { anyOf: [digest, { type: "null" }] }, status: { enum: ["measured", "generated", "unavailable"] },
-    cases: array(object({ member: text, line, status: { enum: ["active", "skipped", "placeholder", ...(version === 3 ? ["conditional"] : [])] },
-      assertion: flag, ...(version === 3 ? { check: { enum: ["direct", "delegated", "none"] },
+    cases: array(object({ member: text, line, status: { enum: ["active", "skipped", "placeholder", ...(version >= 3 ? ["conditional"] : [])] },
+      assertion: flag, ...(version >= 3 ? { check: { enum: ["direct", "delegated", "none"] },
         helper: nullable(object({ file: text, member: text, line })) } : {}) }))
   })),
   documentation: measured({ file: { type: "string", pattern: "^([Rr][Ee][Aa][Dd][Mm][Ee])([.](md|rst|txt))?$" },
@@ -87,7 +87,8 @@ const validator = (version: number) => new Ajv2020().compile<PythonProject>(obje
 
 const validateLegacy = validator(1);
 const validateHealth = validator(2);
-const validateCurrent = validator(3);
+const validateTesting = validator(3);
+const validateCurrent = validator(4);
 
 function checkHealth(project: PythonProject) {
   const report = project.dependencies;
@@ -117,11 +118,11 @@ function checkHealth(project: PythonProject) {
 
 /** Replay uses retained source identities and measurements, never the current worktree. */
 export function validateProject(value: unknown, facts: SourceFacts, subject: Evidence["subject"],
-  ids: { runId: string; auditId: string }, version: 1 | 2 | 3): asserts value is PythonProject {
-  const validate = version === 1 ? validateLegacy : version === 2 ? validateHealth : validateCurrent;
+  ids: { runId: string; auditId: string }, version: 1 | 2 | 3 | 4): asserts value is PythonProject {
+  const validate = version === 1 ? validateLegacy : version === 2 ? validateHealth : version === 3 ? validateTesting : validateCurrent;
   if (!validate(value)) throw new Error("Invalid Python project measurements: " + JSON.stringify(validate.errors));
   if (version >= 2) checkHealth(value);
-  if (version === 3) {
+  if (version >= 3) {
     const files = new Set(value.tests.filter(f => f.status === "measured").map(f => f.file));
     for (const file of value.tests) for (const row of file.cases) {
       if ((row.check !== "none") !== row.assertion || (row.status !== "active" && row.assertion) ||

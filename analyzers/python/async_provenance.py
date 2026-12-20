@@ -26,6 +26,10 @@ class Provenance:
     def __init__(self, bindings, owners, file):
         self.bindings, self.owners, self.file = bindings, owners, file
         self.definitions, self.assignments = {}, {}
+        self.classes = {method: scope for scope in bindings.scopes.values()
+                        if isinstance(scope.node, ast.ClassDef)
+                        for method in scope.direct if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        self.writes = {dotted(attr) for scope in bindings.scopes.values() for attr in scope.mutations}
         for scope in bindings.scopes.values():
             self.definitions[scope] = {node.name: node for node in scope.direct
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
@@ -70,6 +74,29 @@ class Provenance:
             scope = scope.parent
         return unresolved("no-local-definition")
 
+    def instance_method(self, call, scope, shadowed):
+        """Link only explicit instance calls to a unique plain method on this class."""
+        cls = self.classes.get(scope.node)
+        if not cls or not isinstance(call, ast.Attribute) or dotted(call.value) != "self":
+            return None
+        args = scope.node.args
+        positional = [*args.posonlyargs, *args.args]
+        if (not positional or positional[0].arg != "self" or scope.node.decorator_list
+                or len(scope.bindings["self"]) != 1 or self.veto("self", shadowed)
+                or cls.node.decorator_list or cls.node.keywords or len(cls.bindings.get(call.attr, ())) != 1
+                or "__getattribute__" in cls.bindings or dotted(call) in self.writes
+                or f"{cls.node.name}.{call.attr}" in self.writes):
+            return None
+        method = self.definitions[cls].get(call.attr)
+        if not isinstance(method, ast.FunctionDef) or method.decorator_list:
+            return None
+        key = usage.digest(f"{self.file}|{method.lineno}|{method.col_offset}|FunctionDef")
+        if key not in self.owners:
+            return None
+        return {"status": "local-definition", "reason": "unique-same-class-method",
+                "definition": {"ownerId": key, "file": self.file, "member": self.owners[key]["member"],
+                               "functionKind": "FunctionDef", **usage.extent(method)}}
+
     def wrapper(self, node, scope, shadowed, context, owner_id):
         veto = self.veto(node.id, shadowed)
         if veto:
@@ -113,6 +140,8 @@ class ContextCalls(usage.Calls):
         if call["binding"]["status"] == "unresolved" and isinstance(node.func, ast.Name):
             local = self.provenance.reference(node.func, self.scope, shadowed)
             wrapper, callback_node = self.provenance.wrapper(node.func, self.scope, shadowed, context, self.owner["id"])
+        elif call["binding"]["reason"] == "non-import-or-ambiguous-binding":
+            local = self.provenance.instance_method(node.func, self.scope, shadowed)
         if callback_node is not None:
             # A stored wrapper's callback was evaluated at construction, outside a use-site comprehension.
             callback_shadowed = frozenset() if wrapper and wrapper["status"] == "stored-wrapper-syntax" else shadowed

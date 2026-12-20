@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.18.0') {
+  if (evidence.tool.version === '0.19.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.18.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.19.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.18.0');
+  assert.equal(evidence.tool.version, '0.19.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.18.0');
+  assert.equal(evidence.tool.version, '0.19.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v3');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v4');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1640,4 +1640,22 @@ test('Testing distinguishes trivial, smoke, delegated and unknown cases and repl
     mutate(forged.dimensions.architecture.projectMetrics.tests.flatMap(f => f.cases).find(r => r.check === 'delegated'));
     assert.throws(() => validateEvidence(forged));
   }
+});
+
+test('instance helpers preserve eager blocking and reject forged method links', t => {
+  const f = fixture(t);
+  f.write('worker.py', `import time
+class Worker:
+    async def run(self): self.read()
+    def read(self): time.sleep(1)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.score, 0);
+  assert.equal(d.asyncScoring.summary.ownersWithUnresolvedPaths, 0);
+  const call = d.contextReview.functions.find(row => row.member === 'Worker.run').calls[0];
+  assert.equal(call.localCallee.reason, 'unique-same-class-method');
+  call.localCallee.definition.member = 'Other.read';
+  assert.throws(() => validateEvidence(evidence));
 });

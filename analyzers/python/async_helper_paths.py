@@ -76,7 +76,7 @@ class FilePaths:
             traces.append({"path": path, "executionContext": execution, "status": "unresolved", "reason": reason, "target": None})
             return
         traces.append({"path": path, "executionContext": execution, "status": "local-helper-link",
-                       "reason": "bounded-lexical-definition", "target": None, "targetOwnerId": key})
+                       "reason": "same-class-method" if reference.get("reason") == "unique-same-class-method" else "bounded-lexical-definition", "target": None, "targetOwnerId": key})
         self.walk(key, path, execution, visited | {key}, traces)
 
     def walk(self, key, prefix, execution, visited, traces):

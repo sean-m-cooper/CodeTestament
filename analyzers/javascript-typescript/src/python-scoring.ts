@@ -150,7 +150,7 @@ function testing(project: PythonProject, facts: SourceFacts): Dimension {
     (unavailable.length > 3 ? " and " + (unavailable.length - 3) + " more files." : "."));
   if (!project.tests.length && (filters.include.length || filters.exclude.length))
     return skip("testing", "No test files in the filtered selection.");
-  if (project.version === 3) return testChecks(project);
+  if (project.version >= 3) return testChecks(project);
   const cases = project.tests.flatMap(file => file.cases.map(item => ({ ...item, file: file.file })));
   const active = cases.filter(c => c.status === "active");
   const checking = active.filter(c => c.assertion);
@@ -269,7 +269,7 @@ export function scoreProject(d: Dimensions, project: PythonProject, facts: Sourc
       d[key] = skip(key, "No selected production implementations.");
   }
   d.architecture.projectMetrics = project;
-  if (project.version === 3) d.testing.measurementHash = hash(JSON.stringify(project.tests));
+  if (project.version >= 3) d.testing.measurementHash = hash(JSON.stringify(project.tests));
   if (project.version >= 2) {
     d.security.measurementHash = hash(JSON.stringify(project.modules.map(m => [m.file, m.security])));
     d.dependencyManagement.measurementHash = hash(JSON.stringify(project.dependencies));

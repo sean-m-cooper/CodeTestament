@@ -67,6 +67,36 @@ class AsyncScoringTests(unittest.TestCase):
         self.assertEqual(report["summary"]["distinctScoredSourceCalls"], 1)
         self.assertEqual(report["summary"]["observationPathsByClassification"], {"scored-signal": 3})
 
+    def test_direct_instance_helper_keeps_execution_context(self):
+        source = """import time, asyncio
+class Worker:
+    async def run(self): self.read()
+    async def deferred(self): await asyncio.to_thread(self.read)
+    async def eager(self): await asyncio.to_thread(self.read())
+    def read(self): self.wait()
+    def wait(self): time.sleep(1)
+"""
+        report = self.analyze(source)
+        self.assertEqual(report["summary"]["affectedOwners"], 2)
+        self.assertEqual(report["summary"]["distinctScoredSourceCalls"], 1)
+        self.assertEqual([row["affected"] for row in report["functions"]], [True, False, True])
+
+    def test_ambiguous_instance_calls_are_unresolved(self):
+        for body, extra in [
+            ("self = other; self.read()", ""),
+            ("[self.read() for self in workers]", ""),
+            ("other.read()", ""),
+            ("self.read()", "    def read(self): pass"),
+            ("self.read()", "    def configure(self): self.read = lambda: None"),
+            ("self.read()", "    def __getattribute__(self, name): return lambda: None"),
+            ("self.read()", "Worker.read = other"),
+        ]:
+            with self.subTest(body=body, extra=extra):
+                result = self.analyze(f"import time\nclass Worker:\n    async def run(self): {body}\n"
+                                      f"    def read(self): time.sleep(1)\n{extra}\n")
+                self.assertEqual(result["summary"]["affectedOwners"], 0)
+                self.assertEqual(result["summary"]["ownersWithUnresolvedPaths"], 1)
+
     def test_execution_context_matrix(self):
         prefix = "import time\nimport asyncio\nfrom functools import partial\nfrom asgiref.sync import sync_to_async\ndef work():\n    time.sleep(1)\n"
         cases = [
