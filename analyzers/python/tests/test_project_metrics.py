@@ -41,7 +41,7 @@ import unittest as ut
 import pytest as pt
 
 class Spec(ut.TestCase):
-    def test_active(self): self.assertEqual(1, 1)
+    def test_active(self): self.assertEqual(value, 1)
     def test_later(self): raise NotImplementedError
 
 @ut.skip("future")
@@ -56,7 +56,7 @@ def test_nested():
     helper()
 """)
         self.assertEqual([(case["status"], case["assertion"]) for case in metrics.test_cases(tree)],
-                         [("active", True), ("placeholder", False), ("skipped", True),
+                         [("active", True), ("placeholder", False), ("skipped", False),
                           ("active", True), ("active", False)])
 
     def test_security_requires_resolved_api_and_specific_arguments(self):

@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.17.0') {
+  if (evidence.tool.version === '0.18.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.17.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.18.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.17.0');
+  assert.equal(evidence.tool.version, '0.18.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.17.0');
+  assert.equal(evidence.tool.version, '0.18.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v2');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v3');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1439,7 +1439,7 @@ test('nine scores replay from scoped evidence and reject detached or inconsisten
   f.write('pyproject.toml', '[project]\nname="demo"\ndependencies=["httpx>=0.26", "redacted @ http://user:DO_NOT_RETAIN@example.org/archive.zip"]\n');
   f.write('README.md', '# Example\nInstallation and usage instructions for this package. Run pytest to check behavior.\n');
   f.write('app.py', 'import requests as http\nimport time\nasync def load(url):\n    try:\n        time.sleep(1)\n        return http.get(url, verify=False)\n    except Exception:\n        pass\n');
-  f.write('tests/test_app.py', 'import pytest\ndef test_ok(): assert True\n@pytest.mark.skip\ndef test_future(): assert False\n');
+  f.write('tests/test_app.py', 'import pytest\ndef test_ok(): assert result == expected\n@pytest.mark.skip\ndef test_future(): assert False\n');
   const { evidence, output } = f.run();
   const d = evidence.dimensions;
   f.inspect(output);
@@ -1606,4 +1606,38 @@ test('group includes and optional dependencies do not give runtime credit or pen
   assert.equal(d.dependencyManagement.status, 'skipped');
   assert.equal(d.dependencyManagement.summary.declarations, 2);
   assert.deepEqual(d.architecture.projectMetrics.dependencies.includes, [{ group: 'test', includes: 'base' }]);
+});
+
+test('Testing distinguishes trivial, smoke, delegated and unknown cases and replays their evidence', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 1\n');
+  f.write('tests/conftest.py', 'import pytest\n@pytest.fixture\ndef test_factory(): return 42\n');
+  assert.equal(f.run().evidence.dimensions.testing.status, 'skipped');
+  f.write('tests/test_app.py', 'def test_trivial(): assert True\n');
+  assert.equal(f.run().evidence.dimensions.testing.score, 0);
+  f.write('tests/test_app.py', 'def test_smoke(): work()\n');
+  assert.equal(f.run().evidence.dimensions.testing.score, 2);
+  f.write('tests/test_app.py', 'import pytest\n@pytest.mark.skipif(condition, reason="platform")\ndef test_maybe(): assert result\n');
+  assert.equal(f.run().evidence.dimensions.testing.status, 'skipped');
+  f.write('tests/helpers.py', 'def check(value): assert value == 1\n');
+  f.write('tests/test_app.py', 'import pytest\nfrom .helpers import check\ndef test_delegated(): check(work())\n' +
+    'def test_direct():\n    assert work() == 1\n    check(work())\n' +
+    'def test_smoke(): work()\n@pytest.mark.skip\ndef test_skip(): assert result\n' +
+    '@pytest.mark.skipif(flag, reason="later")\ndef test_maybe(): assert result\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.testing;
+  assert.equal(d.score, 5.5);
+  assert.deepEqual(d.summary, { tests: 5, assessed: 4, active: 3, direct: 1, delegated: 1, withChecks: 2,
+    withoutRecognizedCheck: 1, skipped: 1, placeholders: 0, conditional: 1 });
+  for (const mutate of [
+    row => { row.helper.file = 'other.py'; },
+    row => { row.helper.line++; },
+    row => { row.check = 'direct'; },
+    row => { row.assertion = false; }
+  ]) {
+    const forged = structuredClone(evidence);
+    mutate(forged.dimensions.architecture.projectMetrics.tests.flatMap(f => f.cases).find(r => r.check === 'delegated'));
+    assert.throws(() => validateEvidence(forged));
+  }
 });

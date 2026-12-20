@@ -6,7 +6,7 @@ import type { Evidence } from "./evidence.js";
 
 type Absent = { status: "single-file" | "unavailable" | "missing" };
 export interface PythonProject {
-  status: "complete"; version: 1 | 2; runId: string; auditId: string; selectionFingerprint: string;
+  status: "complete"; version: 1 | 2 | 3; runId: string; auditId: string; selectionFingerprint: string;
   modules: {
     file: string; sha256: string; imports: string[];
     security: { api?: string; status?: string; reason?: string; kind: string; line: number; column: number }[];
@@ -15,7 +15,8 @@ export interface PythonProject {
   }[];
   tests: {
     file: string; sha256: string | null; status: "measured" | "generated" | "unavailable";
-    cases: { member: string; line: number; status: "active" | "skipped" | "placeholder"; assertion: boolean }[];
+    cases: { member: string; line: number; status: "active" | "skipped" | "placeholder" | "conditional"; assertion: boolean;
+      check?: "direct" | "delegated" | "none"; helper?: { file: string; member: string; line: number } | null }[];
   }[];
   documentation: Absent | {
     status: "measured"; file: string; sha256: string; substantive: boolean; usage: boolean; testing: boolean;
@@ -64,26 +65,29 @@ const validator = (version: number) => new Ajv2020().compile<PythonProject>(obje
   status: { const: "complete" }, version: { const: version }, runId: text, auditId: text, selectionFingerprint: digest,
   modules: array(object({
     file: text, sha256: digest, imports: { ...array(text), uniqueItems: true },
-    security: array(object({ kind: { enum: ["dynamicShell", "disabledTlsVerification", "unsafeYamlLoader", ...(version === 2 ? ["unverifiedContext"] : [])] }, line, column: count, ...(version === 2 ? securityFields : {}) })),
+    security: array(object({ kind: { enum: ["dynamicShell", "disabledTlsVerification", "unsafeYamlLoader", ...(version >= 2 ? ["unverifiedContext"] : [])] }, line, column: count, ...(version >= 2 ? securityFields : {}) })),
     emptyHandlers: array(object({ id: digest, continuation: text, reasons: array(text),
       classification: { enum: ["unresolved", "unexplained-swallowing-candidate", "explicit-fallback", "propagation", "mixed-explicit-disposition"] } })),
     volumes: array(object({ id: digest, tokens: count, unique: count }))
   })),
   tests: array(object({
     file: text, sha256: { anyOf: [digest, { type: "null" }] }, status: { enum: ["measured", "generated", "unavailable"] },
-    cases: array(object({ member: text, line, status: { enum: ["active", "skipped", "placeholder"] }, assertion: flag }))
+    cases: array(object({ member: text, line, status: { enum: ["active", "skipped", "placeholder", ...(version === 3 ? ["conditional"] : [])] },
+      assertion: flag, ...(version === 3 ? { check: { enum: ["direct", "delegated", "none"] },
+        helper: nullable(object({ file: text, member: text, line })) } : {}) }))
   })),
   documentation: measured({ file: { type: "string", pattern: "^([Rr][Ee][Aa][Dd][Mm][Ee])([.](md|rst|txt))?$" },
     substantive: flag, usage: flag, testing: flag }),
-  dependencies: measured({ ...(version === 2 ? inventoryFields : {}), requirements: array(object({
-    ...(version === 2 ? dependencyFields : {}),
+  dependencies: measured({ ...(version >= 2 ? inventoryFields : {}), requirements: array(object({
+    ...(version >= 2 ? dependencyFields : {}),
     name: { type: "string", pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" },
     kind: { enum: ["unconstrained", "constrained", "insecure-url", "mutable-url", "immutable-url"] }
   })) })
 }));
 
 const validateLegacy = validator(1);
-const validateCurrent = validator(2);
+const validateHealth = validator(2);
+const validateCurrent = validator(3);
 
 function checkHealth(project: PythonProject) {
   const report = project.dependencies;
@@ -113,10 +117,18 @@ function checkHealth(project: PythonProject) {
 
 /** Replay uses retained source identities and measurements, never the current worktree. */
 export function validateProject(value: unknown, facts: SourceFacts, subject: Evidence["subject"],
-  ids: { runId: string; auditId: string }, version: 1 | 2): asserts value is PythonProject {
-  const validate = version === 1 ? validateLegacy : validateCurrent;
+  ids: { runId: string; auditId: string }, version: 1 | 2 | 3): asserts value is PythonProject {
+  const validate = version === 1 ? validateLegacy : version === 2 ? validateHealth : validateCurrent;
   if (!validate(value)) throw new Error("Invalid Python project measurements: " + JSON.stringify(validate.errors));
-  if (version === 2) checkHealth(value);
+  if (version >= 2) checkHealth(value);
+  if (version === 3) {
+    const files = new Set(value.tests.filter(f => f.status === "measured").map(f => f.file));
+    for (const file of value.tests) for (const row of file.cases) {
+      if ((row.check !== "none") !== row.assertion || (row.status !== "active" && row.assertion) ||
+          Boolean(row.helper) !== (row.check === "delegated") || (row.helper && !files.has(row.helper.file)))
+        throw new Error("Inconsistent Python testing evidence.");
+    }
+  }
   const selection = facts.selection!;
   if (value.runId !== ids.runId || value.auditId !== ids.auditId || value.selectionFingerprint !== selection.configurationFingerprint)
     throw new Error("Python project invocation or selection mismatch.");

@@ -12,7 +12,8 @@ from security_sites import sites
 
 from duplication import digest, read_verified
 from source_facts import linked, MAX_FILE_BYTES, OWNERS
-from source_selection import generated_source, import_bindings, resolve
+from source_selection import generated_source
+from testing_signals import TestInventory
 
 
 def owned_nodes(function):
@@ -90,54 +91,14 @@ def production_row(root, record, owners, total):
             "security": security, "volumes": volumes, "emptyHandlers": empty_dispositions(source, tree, record, owners, total)}
 
 
-def skipped(node, bindings):
-    for decorator in node.decorator_list:
-        fn = decorator.func if isinstance(decorator, ast.Call) else decorator
-        if resolve(fn, bindings) in {"pytest.mark.skip", "unittest.skip"}:
-            return True
-    return False
-
-
-def placeholder_case(fn):
-    body = fn.body[1:] if ast.get_docstring(fn) is not None else fn.body
-    for statement in body:
-        if isinstance(statement, ast.Pass) or isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant):
-            continue
-        if isinstance(statement, ast.Return) and (statement.value is None or isinstance(statement.value, ast.Constant)):
-            continue
-        if isinstance(statement, ast.Raise):
-            error = statement.exc.func if isinstance(statement.exc, ast.Call) else statement.exc
-            if isinstance(error, ast.Name) and error.id == "NotImplementedError":
-                continue
-        return False
-    return True
-
-
 def test_cases(tree):
-    bindings = import_bindings(tree)
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            if not (node.name.startswith("Test") or any(
-                (resolve(base, bindings) or ast.unparse(base)).endswith("TestCase") for base in node.bases
-            )):
-                continue
-            parent, children = node.name + ".", node.body
-        else:
-            parent, children = "", [node]
-        for fn in children:
-            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.name.startswith("test"):
-                continue
-            nodes = list(owned_nodes(fn))
-            placeholder = placeholder_case(fn)
-            check = any(isinstance(n, ast.Assert) or isinstance(n, ast.Call) and (
-                isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
-                and n.func.value.id == "self" and n.func.attr.startswith("assert")
-                or resolve(n.func, bindings) in {"pytest.raises", "pytest.warns"}) for n in nodes)
-            status = "skipped" if skipped(node, bindings) or skipped(fn, bindings) else "placeholder" if placeholder else "active"
-            yield {"member": parent + fn.name, "line": fn.lineno, "status": status, "assertion": check}
+    inventory = TestInventory()
+    rows = inventory.index(tree, "test_example.py")
+    inventory.resolve()
+    return rows
 
 
-def test_row(root, record):
+def test_row(root, record, inventory):
     file = record["file"]
     try:
         path = checked(root, file)
@@ -146,7 +107,7 @@ def test_row(root, record):
         if record["contentSha256"] and digest(source) != record["contentSha256"]:
             raise ValueError("Test source changed")
         generated = generated_source(source)
-        cases = [] if generated else list(test_cases(ast.parse(source)))
+        cases = [] if generated else inventory.index(ast.parse(source), file, record["reason"] == "explicit-test-path")
         return {"file": file, "sha256": digest(source), "status": "generated" if generated else "measured", "cases": cases}
     except (OSError, SyntaxError, UnicodeError, ValueError, RecursionError):
         return {"file": file, "sha256": None, "status": "unavailable", "cases": []}
@@ -186,12 +147,14 @@ def collect(target, facts, run_id, audit_id, advisory_file=None):
         if fn["population"] == "production":
             owners[fn["file"]][fn["id"]] = fn
     modules, tests, total = [], [], [0]
+    inventory = TestInventory()
     for record in facts["selection"]["files"]:
         if record["category"] == "production" and record["disposition"] == "analyzed":
             modules.append(production_row(root, record, owners[record["file"]], total))
         elif record["category"] == "test" and record["reason"] in {"test-path-convention", "explicit-test-path"}:
-            tests.append(test_row(root, record))
-    return {"status": "complete", "version": 2, "runId": run_id, "auditId": audit_id,
+            tests.append(test_row(root, record, inventory))
+    inventory.resolve()
+    return {"status": "complete", "version": 3, "runId": run_id, "auditId": audit_id,
             "selectionFingerprint": facts["selection"]["configurationFingerprint"],
             "modules": modules, "tests": tests,
             "documentation": {"status": "single-file"} if single else documentation(root),

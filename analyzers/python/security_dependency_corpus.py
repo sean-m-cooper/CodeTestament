@@ -12,7 +12,8 @@ import tomllib
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from duplication import read_verified
-from project_metrics import dependencies, import_bindings, resolve, requirement
+from project_metrics import dependencies, requirement
+from source_selection import import_bindings, resolve
 
 
 def family(name):

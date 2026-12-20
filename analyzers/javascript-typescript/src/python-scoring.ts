@@ -116,6 +116,31 @@ function architecture(project: PythonProject): Dimension {
       { imports: m.imports })), ["distinct-static-module-spellings"], ["standard-library-imports", "package-initializers", "runtime-imports", "resolved-coupling"]);
 }
 
+function testChecks(project: PythonProject): Dimension {
+  const cases = project.tests.flatMap(t => t.cases.map(c => ({ ...c, file: t.file })));
+  const assessed = cases.filter(c => c.status !== "conditional");
+  const active = assessed.filter(c => c.status === "active");
+  const direct = active.filter(c => c.check === "direct").length;
+  const delegated = active.filter(c => c.check === "delegated").length;
+  const withChecks = direct + delegated;
+  const summary = { tests: cases.length, assessed: assessed.length, active: active.length,
+    direct, delegated, withChecks, withoutRecognizedCheck: active.length - withChecks,
+    skipped: assessed.filter(c => c.status === "skipped").length,
+    placeholders: assessed.filter(c => c.status === "placeholder").length,
+    conditional: cases.length - assessed.length };
+  if (!assessed.length && project.tests.length) {
+    return { ...skip("test-checks", cases.length ? "Only conditionally enabled tests were recognized." :
+      "Test files were selected, but no supported test definitions were recognized."), summary };
+  }
+  const inactive = assessed.filter(c => c.status !== "active").map(c => finding("inactiveTest", c.file,
+    c.line, "Review a skipped or placeholder test.", { member: c.member, status: c.status }));
+  const checks = grade("test-checks", assessed.length ? ratio(2 * active.length + 8 * withChecks, assessed.length) : 0,
+    "Two points per active definition and eight for a recognized direct or delegated check. Conditional tests are excluded.",
+    summary, inactive, ["test-definitions", "direct-assertions", "bounded-test-helpers"],
+    ["execution", "coverage", "dynamic-discovery", "conditional-tests", "parameter-expansion"]);
+  return { ...checks, summary };
+}
+
 function testing(project: PythonProject, facts: SourceFacts): Dimension {
   const filters = facts.selection!.options;
   if (project.documentation.status === "single-file") return skip("testing", "Single-file scope omits project test discovery.");
@@ -125,6 +150,7 @@ function testing(project: PythonProject, facts: SourceFacts): Dimension {
     (unavailable.length > 3 ? " and " + (unavailable.length - 3) + " more files." : "."));
   if (!project.tests.length && (filters.include.length || filters.exclude.length))
     return skip("testing", "No test files in the filtered selection.");
+  if (project.version === 3) return testChecks(project);
   const cases = project.tests.flatMap(file => file.cases.map(item => ({ ...item, file: file.file })));
   const active = cases.filter(c => c.status === "active");
   const checking = active.filter(c => c.assertion);
@@ -234,16 +260,17 @@ export function scoreProject(d: Dimensions, project: PythonProject, facts: Sourc
   if (facts.functions.some(fn => fn.population === "production")) {
     structure(d, project, bodies);
     d.architecture = architecture(project);
-    d.security = project.version === 2 ? securityUsage(project) : security(project);
+    d.security = project.version >= 2 ? securityUsage(project) : security(project);
     d.testing = testing(project, facts);
     d.documentation = documentation(project.documentation);
-    d.dependencyManagement = project.version === 2 ? dependencyHealth(project.dependencies) : dependencies(project.dependencies);
+    d.dependencyManagement = project.version >= 2 ? dependencyHealth(project.dependencies) : dependencies(project.dependencies);
   } else {
     for (const key of ["maintainability", "architecture", "security", "testing", "documentation", "dependencyManagement"] as const)
       d[key] = skip(key, "No selected production implementations.");
   }
   d.architecture.projectMetrics = project;
-  if (project.version === 2) {
+  if (project.version === 3) d.testing.measurementHash = hash(JSON.stringify(project.tests));
+  if (project.version >= 2) {
     d.security.measurementHash = hash(JSON.stringify(project.modules.map(m => [m.file, m.security])));
     d.dependencyManagement.measurementHash = hash(JSON.stringify(project.dependencies));
   }

@@ -1,6 +1,6 @@
-# Python scoring, adapter 0.17.0
+# Python scoring, adapter 0.18.0
 
-The `python-scoped-nine-v2` ruleset supports nine partial dimensions.
+The `python-scoped-nine-v3` ruleset supports nine partial dimensions.
 Only scored dimensions enter the mean. Always show the actual count and any missing inputs.
 This is an initial policy, without calibration across languages.
 
@@ -16,7 +16,7 @@ runs omit project documentation, test discovery and dependency grades.
 | Error Handling | Count each eligible production handler once, including module and class suites. Exclude unresolved empty suites from numerator and denominator. Bounded continuations recognize explicit returns and raises. They leave uncertain generator, loop and selective-handler exits for review. Score 10 × (1 − unexplained empty suites / handlers), capped at 9 if any are unexplained. Local documentation, recognized optional import guards and immediate literal fallbacks avoid a penalty. Tool directives alone do not explain intent. Substantive handlers receive no penalty. The score says nothing about recovery correctness. No eligible handlers means unavailable. |
 | Async/Blocking Usage | Preserve the [async policy](ASYNC_SCORING.md), including unavailable when no production async bodies exist. |
 | Architecture | Count distinct static import targets per production module, excluding standard-library spellings, package initializers, future imports, explicit same-name reexports and conventional TYPE_CHECKING blocks. Over 10 is a hotspot. Score 10 − min(6, 12 × hotspot fraction) − min(4, 2 × max(0, peak / 10 − 1)). This measures syntax, not resolved dependencies or responsibility boundaries. |
-| Testing | Across recognized pytest and unittest cases, average 8 points for an active body plus 2 for a direct assertion, self.assert… call or pytest.raises/warns. Unconditional skips and placeholders receive zero. No tests in an unfiltered project gives zero. Incomplete test discovery is unavailable. No test execution or coverage claim. |
+| Testing | Count active definitions and recognized checks separately. For eligible cases, score (2 × active + 8 × checked) / eligible. Conditional cases stay outside the denominator. Skips and placeholders receive zero. See the static discovery limits below. |
 | Security | Count assessed production calls in the lexical catalogue below. Zero, one or multiple flagged calls score 10, 6 or 4 when at least one call is assessable. Absent or wholly unresolved populations are unavailable. |
 | Documentation | A root README with at least 40 alphanumeric characters earns 4, with 3 each for usage/install/examples and testing/contribution terms. Missing README earns zero. Unreadable input is unavailable. |
 | Dependency Management | Only unconditional runtime requirements with an assessable check contribute. Start at 10. Plain HTTP and exact advisory matches cap at 2, an incompatible lock at 4, and a mutable direct reference at 6. Apply the lowest cap once. No applicable check means unavailable. |
@@ -27,7 +27,37 @@ Scores round half up to one decimal. Findings explain aggregate inputs and never
 deduct twice. Project measurements are retained under `architecture.projectMetrics`
 and bound to the selection and invocation. The reader checks their consistency
 and replays scoring offline. It cannot authenticate a rewritten artifact.
-Historical 0.15.0 and 0.16.0 evidence retains its original policies. Start a fresh baseline for 0.17.0.
+Historical 0.15.0, 0.16.0 and 0.17.0 evidence retains its original policies. Start a fresh baseline for 0.18.0.
+
+## Testing applicability
+
+This partial dimension measures how often selected test definitions contain
+a recognizable check. It cannot establish breadth of production coverage,
+execution, passing outcomes or the quality of expected values. Even a small
+suite can have a high score. Always report the population alongside it.
+
+- Inspect test-named files and explicit test paths. Exclude recognized pytest
+  fixtures, disabled modules/classes and pytest-style classes with constructors.
+  Recognize test-prefixed functions and methods in Test-prefixed classes,
+  TestCase-style classes and local subclasses. Count a parameterized definition
+  once. Unresolved inherited tests and custom discovery can be missed.
+- An unconditional skip or placeholder stays in the denominator at zero.
+  Dynamic skip conditions are reported separately. Trivial literal assertions
+  and simple self-comparisons supply no check. Each active case earns two
+  points, with eight more for at least one recognized check.
+- Checks include nonconstant asserts, unittest assertions, mock checks,
+  pytest exception/warning contexts and selected browser expectations.
+  Follow up to two direct calls into selected test helpers, including local
+  functions, self methods and named imports. A conditional raise in a traced
+  assertion or expectation helper is a check signal. A helper name alone
+  earns no credit. No runtime dispatch or arbitrary data flow is inferred.
+- Each case records its check kind and, for a delegated check, the selected
+  helper location. A smoke test can intentionally rely on completion. An
+  unrecognized check warrants review, not a conclusion about test correctness.
+- Missing test files in an unfiltered project score zero. A single-file
+  analysis, filtered selection with no tests, incomplete discovery, test
+  files without supported cases or only conditional tests are unavailable.
+  Coverage and CRAP reports remain independent of this score.
 
 ## Security applicability
 

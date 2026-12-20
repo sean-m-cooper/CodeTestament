@@ -7,20 +7,26 @@ Use the tool version in validated evidence. Node.js 20+ and Python 3.12 are requ
 Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for pins and historical imports. The published `codetestament@0.8.0` default includes adapter 0.15.0. For the local nine-dimension candidate use the matching archive and explicit selection.
 
 ```sh
-node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.1 --npm-package <path-to-codetestament-0.9.1.tgz>
+node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.2 --npm-package <path-to-codetestament-0.9.2.tgz>
 ```
 
-## Python 0.17.0 reporting
+## Python 0.18.0 Testing
 
-Use `python-scoped-nine-v2`. Keep this profile separate from the 0.16.0 baseline. Both profiles use the common conventions below.
+Use `python-scoped-nine-v3` with a fresh baseline. Report `testing.summary` alongside the supplied score. Show assessed definitions, direct and delegated checks, active cases without a recognized check, conditional exclusions, skips and placeholders. Each definition contributes at most once. Conditional cases supply no credit or deduction. When every recognized case is conditional, retain the skipped status.
+
+Use `architecture.projectMetrics.tests[].cases` to inspect specific checks and helper locations. A smoke test may intentionally rely on completion. A name alone cannot establish whether a helper checks an outcome. Never infer execution, pass rate, production coverage or test suite completeness. Report the production body count for scale, without treating tests per function as coverage. Older 0.16.0 and 0.17.0 results used the earlier activity-heavy formula.
+
+## Python 0.17.0 and 0.18.0 reporting
+
+Use `python-scoped-nine-v2` for 0.17.0. Compare only matching profiles.
 
 - Use `security.summary` and `dependencyManagement.summary` when present. Report assessed, unresolved and flagged counts. The raw site rows, including the API spelling, reason and location, live under `architecture.projectMetrics.modules[].security`. A skipped dimension has no score. State the producer's reason.
 - Security covers shell calls, TLS settings and YAML loaders. Unresolved bindings, options and loaders receive no credit. Review flagged calls in context.
 - Inspect `architecture.projectMetrics.dependencies` for declaration groups, markers, direct references, lock coverage and exact advisory matches. Separate runtime dependencies from extras, development groups and build inputs. A compatible locked version only establishes agreement with the declared constraint.
 - The optional `--python-advisories-json <file>` is resolved relative to `--repo` on fresh runs. See the packaged `dist/python/SCORING.md` for the snapshot format. Report the date and number of exact matches. Missing input or a missing package/version in the snapshot means unknown. Never infer the absence of vulnerabilities, freshness or complete resolution.
-- Discovery prefers `pyproject.toml` then a static `setup.cfg` with `install_requires`. The helper also accepts a directory. Use Python 0.17.0 for direct `setup.cfg` entry points.
+- Discovery prefers `pyproject.toml` then a static `setup.cfg` with `install_requires`. The helper also accepts a directory. Use Python 0.17.0 or later for direct `setup.cfg` entry points.
 
-## Python 0.16.0 and 0.17.0 reporting
+## Python 0.16.0 through 0.18.0 reporting
 
 For 0.16.0 use `python-scoped-nine-v1` with the packaged `dist/python/SCORING.md`. Report the mean of scored dimensions once and label it **partial assessment, N/9 dimensions scored**. For each skipped dimension give the producer's reason. Never replace missing scores with a qualitative grade. The version-specific rules here take precedence over historical review instructions below.
 
