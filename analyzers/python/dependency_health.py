@@ -97,26 +97,75 @@ def group_rows(runtime, extras, groups, builds):
                     raise ValueError("Invalid declaration")
 
 
+LOCK_FILES = ("uv.lock", "poetry.lock", "pylock.toml")
+
+
+def lock_packages(file, lock):
+    """Only consume layouts with known group and marker semantics."""
+    if file == "uv.lock":
+        if type(lock.get("version")) is not int or lock["version"] != 1:
+            raise ValueError("Unsupported uv lock")
+    elif file == "poetry.lock":
+        if lock["metadata"]["lock-version"] != "2.1":
+            raise ValueError("Unsupported Poetry lock")
+    elif lock.get("lock-version") != "1.0" or "environments" in lock:
+        raise ValueError("Unsupported or environment-specific pylock")
+    packages = lock["packages" if file == "pylock.toml" else "package"]
+    if not isinstance(packages, list):
+        raise ValueError("Unsupported lock inventory")
+    return packages
+
+
+def lock_source(file, pkg):
+    """Return eligibility and explicit registry provenance independently."""
+    if file == "uv.lock":
+        source = pkg["source"]
+        registry = source.get("registry") if set(source) == {"registry"} else None
+        return bool(registry) and not pkg.get("resolution-markers"), registry
+    if file == "poetry.lock":
+        groups = pkg.get("groups")
+        if (not isinstance(groups, list) or "main" not in groups or pkg.get("optional") is not False
+                or "markers" in pkg or "marker" in pkg):
+            return False, None
+        if "source" not in pkg:
+            return True, None
+        source = pkg["source"]
+        return source.get("type") in ("legacy", "index") and bool(source.get("url")), source.get("url")
+    if any(key in pkg for key in ("marker", "vcs", "directory", "archive")):
+        return False, None
+    wheels, sdist = pkg.get("wheels", []), pkg.get("sdist")
+    if not isinstance(wheels, list):
+        raise ValueError("Invalid locked wheel inventory")
+    artifacts = [*wheels, *([sdist] if sdist is not None else [])]
+    for item in artifacts:
+        if (not isinstance(item, dict) or not any(item.get(k) for k in ("name", "url", "path"))
+                or not isinstance(item.get("hashes"), dict) or not item["hashes"]):
+            raise ValueError("Invalid locked artifact")
+    return bool(artifacts), pkg.get("index")
+
+
 def lock_inventory(root):
-    path = root / "uv.lock"
-    if not path.exists() and not linked(path):
+    paths = [root / file for file in LOCK_FILES if (root / file).exists() or linked(root / file)]
+    if not paths:
         return {"status": "missing"}, {}
+    if len(paths) != 1:
+        return {"status": "unavailable", "reason": "multiple-lockfiles"}, {}
+    path = paths[0]
     try:
         text = read(path)
-        lock = tomllib.loads(text)
-        if lock.get("version") != 1 or not isinstance(lock.get("package"), list):
-            raise ValueError("Unsupported lock")
+        packages = lock_packages(path.name, tomllib.loads(text))
         by_name = defaultdict(list)
-        for pkg in lock["package"]:
+        for pkg in packages:
             name = canonicalize_name(pkg["name"], validate=True)
-            source = pkg["source"]
-            if not isinstance(source, dict):
-                raise ValueError("Unknown lock source")
             version = str(Version(pkg["version"])) if "version" in pkg else None
-            by_name[name].append((version, source.get("registry"), bool(pkg.get("resolution-markers"))))
-        return {"status": "measured", "sha256": digest(text), "records": len(lock["package"])}, by_name
+            eligible, registry = lock_source(path.name, pkg)
+            if registry is not None and (not isinstance(registry, str) or not urlsplit(registry).hostname):
+                raise ValueError("Invalid registry")
+            public = bool(registry and registry.rstrip("/") == "https://pypi.org/simple")
+            by_name[name].append((version, public, eligible))
+        return {"status": "measured", "file": path.name, "sha256": digest(text), "records": len(packages)}, by_name
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        return {"status": "unavailable"}, {}
+        return {"status": "unavailable", "reason": "unsupported-or-unreadable"}, {}
 
 
 def match(req, records):
@@ -128,10 +177,9 @@ def match(req, records):
         return "not-locked", None, False
     if len(records) != 1:
         return "ambiguous", None, False
-    version, registry, conditional = records[0]
-    if not version or not isinstance(registry, str) or conditional:
+    version, public, eligible = records[0]
+    if not version or not eligible:
         return "ambiguous", None, False
-    public = registry.rstrip("/") == "https://pypi.org/simple"
     if not req.specifier:
         return "unconstrained", version, public
     valid = req.specifier.contains(version, prereleases=True)

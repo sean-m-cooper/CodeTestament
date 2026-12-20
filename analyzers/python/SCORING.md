@@ -115,7 +115,18 @@ A bare name, a version constraint alone and an empty list earn no credit.
 
 Recognize full 40-hex Git revisions on Git URLs and SHA-256 fragments on HTTPS
 archives. Do not retain direct URLs. For registry packages, inspect adjacent
-version 1 `uv.lock` files. A unique unconditional registry version can be
+`uv.lock` (version 1), [Poetry](https://github.com/python-poetry/poetry/blob/2.2.1/poetry.lock)
+(`poetry.lock` 2.1) or [PyPA](https://packaging.python.org/en/latest/specifications/pylock-toml/)
+(`pylock.toml` 1.0). Multiple recognized files leave lock evidence unavailable.
+Poetry needs an unconditional, nonoptional main-group record. Only static
+project or setup.cfg declarations enter the inventory. Legacy Poetry
+dependency tables are outside scope. Pylock records require distribution
+artifacts and exclude environment-specific locks, markers, VCS, directory
+and direct archive sources. These are bounded metadata checks without
+artifact downloads, hash verification or complete format validation.
+Only an explicit PyPI simple index can join an advisory snapshot.
+The lock receipt records filename, content digest and record count.
+A unique unconditional registry version can be
 checked against a declared specifier. Missing, conditional, multiply resolved
 and unsupported lock entries do not establish a binding. This is a direct
 constraint check with prereleases allowed, without transitive resolution,

@@ -1676,3 +1676,26 @@ test('README guidance distinguishes a test client from instructions and binds gu
   signals.testing.line++;
   assert.throws(() => validateEvidence(evidence));
 });
+
+test('lock formats preserve runtime scope, version mismatch, provenance and ambiguity', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 42\n');
+  f.write('pyproject.toml', '[project]\ndependencies=["demo>=2"]\n');
+  f.write('poetry.lock', '[[package]]\nname="demo"\nversion="2.2"\noptional=false\ngroups=["main"]\n[metadata]\nlock-version="2.1"\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  assert.equal(evidence.dimensions.dependencyManagement.score, 10);
+  const report = evidence.dimensions.architecture.projectMetrics.dependencies;
+  assert.equal(report.lock.file, 'poetry.lock');
+  assert.equal(report.requirements[0].pypi, false);
+  report.lock.file = 'uv.lock';
+  assert.throws(() => validateEvidence(evidence));
+  f.write('pylock.toml', 'lock-version="1.0"\n[[packages]]\nname="demo"\nversion="1.0"\nindex="https://pypi.org/simple"\nwheels=[{name="demo-1.0-py3-none-any.whl",hashes={sha256="' + 'a'.repeat(64) + '"}}]\n');
+  const both = f.run().evidence.dimensions.dependencyManagement;
+  assert.equal(both.status, 'skipped');
+  assert.equal(both.summary.lock.reason, 'multiple-lockfiles');
+  fs.unlinkSync(path.join(f.root, 'poetry.lock'));
+  const mismatch = f.run().evidence.dimensions.dependencyManagement;
+  assert.equal(mismatch.score, 4);
+  assert.equal(mismatch.summary.lock.file, 'pylock.toml');
+});

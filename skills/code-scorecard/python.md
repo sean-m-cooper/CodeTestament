@@ -10,6 +10,10 @@ Follow [package selection and migration](bootstrap.md#package-selection-and-code
 node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.3 --npm-package <path-to-codetestament-0.9.3.tgz>
 ```
 
+## Python 0.19.0 lockfiles
+
+Report the lock filename, assessed runtime declarations and unresolved count. The analyzer reads a single adjacent `uv.lock` v1, `poetry.lock` 2.1 or `pylock.toml` 1.0. Multiple files, conditional entries and unsupported sources cannot establish a lock match. A compatibility check alone does not establish a vulnerability assessment. Unspecified registries cannot supply public advisory matches.
+
 ## Python 0.19.0 Documentation
 
 Use `architecture.projectMetrics.documentation.signals` to identify the first command, example or guide line for usage and testing. A README heading, badge or mention alone supplies no guidance credit. Links and commands have not been verified or executed.

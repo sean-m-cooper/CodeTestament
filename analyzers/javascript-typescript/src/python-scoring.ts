@@ -222,7 +222,7 @@ function securityUsage(project: PythonProject): Dimension {
   return { ...dimension, summary };
 }
 
-function dependencyHealth(report: PythonProject["dependencies"]): Dimension {
+function dependencyHealth(report: PythonProject["dependencies"], multipleFormats: boolean): Dimension {
   if (report.status !== "measured")
     return skip("dependency-health", report.status === "single-file" ? "Single-file selection has no project dependency inventory." :
       report.status === "missing" ? "No supported Python dependency manifest." : "Unsupported, dynamic or unreadable project dependencies.");
@@ -248,7 +248,8 @@ function dependencyHealth(report: PythonProject["dependencies"]): Dimension {
     checkedAdvisories: runtime.filter(r => r.advisories !== null).length,
     snapshot: report.snapshot, lock: report.lock, flagged: findings.length };
   const dimension = checks.length ? grade("dependency-health", Math.min(10, ...[...risks.values()].map(r => r.score)),
-    "Runtime direct references, unambiguous uv.lock constraint matches and supplied exact-version advisory records.",
+    multipleFormats ? "Runtime direct references, unambiguous locked constraint matches and supplied exact-version advisory records." :
+      "Runtime direct references, unambiguous uv.lock constraint matches and supplied exact-version advisory records.",
     summary, findings, ["direct-references", "runtime-lock-consistency", "supplied-advisories"],
     ["transitive-health", "freshness", "inactive-groups", "conditional-requirements", "runtime-compatibility"]) :
     skip("dependency-health", "No assessable runtime direct references, locked constraints or exact advisory observations.");
@@ -264,7 +265,7 @@ export function scoreProject(d: Dimensions, project: PythonProject, facts: Sourc
     d.security = project.version >= 2 ? securityUsage(project) : security(project);
     d.testing = testing(project, facts);
     d.documentation = documentation(project.documentation);
-    d.dependencyManagement = project.version >= 2 ? dependencyHealth(project.dependencies) : dependencies(project.dependencies);
+    d.dependencyManagement = project.version >= 2 ? dependencyHealth(project.dependencies, project.version >= 4) : dependencies(project.dependencies);
   } else {
     for (const key of ["maintainability", "architecture", "security", "testing", "documentation", "dependencyManagement"] as const)
       d[key] = skip(key, "No selected production implementations.");

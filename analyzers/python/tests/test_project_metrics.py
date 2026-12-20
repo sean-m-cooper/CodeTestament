@@ -143,3 +143,33 @@ else:
 import runtime
 """)
         self.assertEqual(metrics.import_targets(tree), [".other", "runtime"])
+
+    def test_poetry_and_pylock_only_use_unique_unconditional_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "pyproject.toml").write_text('[project]\ndependencies=["foo>=2"]')
+            def check(filename, content, state, public=False):
+                (root / filename).write_text(content)
+                report = metrics.dependencies(root)
+                row = report["requirements"][0]
+                self.assertEqual(row["match"], state, report)
+                self.assertEqual(row["pypi"], public)
+                return report["lock"]
+            poetry = '[[package]]\nname="Foo"\nversion="2.1"\noptional=false\ngroups=["main"]\n'
+            meta = '[metadata]\nlock-version="2.1"\n'
+            for entry in [poetry + 'markers="x"\n', poetry.replace('main', 'dev'), poetry + poetry,
+                          poetry.replace('false', 'true'), poetry + 'source={type="git",url="https://example.org"}\n']:
+                check('poetry.lock', entry + meta, "ambiguous")
+            check('poetry.lock', poetry + meta, "compatible")
+            check('poetry.lock', poetry + meta.replace('2.1', '2.0'), "not-locked")
+            (root / 'poetry.lock').unlink()
+            base = 'lock-version="1.0"\n'
+            wheel = '[[packages]]\nname="foo"\nversion="1"\nwheels=[{name="foo.whl",hashes={sha256="' + "e"*64 + '"}}]\n'
+            check('pylock.toml', base + wheel, "incompatible")
+            check('pylock.toml', base + wheel + 'index="https://pypi.org/simple/"', "incompatible", True)
+            check('pylock.toml', base + wheel + 'index="https://private.invalid/simple"', "incompatible")
+            for extra in ['marker="x"', 'archive={}', 'vcs={}', 'directory={}', wheel]:
+                check('pylock.toml', base + wheel + extra, "ambiguous")
+            for invalid in ['bad', base + 'environments=["x"]\n' + wheel, base + wheel.replace('hashes', 'unknown')]:
+                self.assertEqual(check('pylock.toml', invalid, "not-locked")["status"], "unavailable")
+            self.assertEqual(check('poetry.lock', poetry + meta, "not-locked")["reason"], "multiple-lockfiles")

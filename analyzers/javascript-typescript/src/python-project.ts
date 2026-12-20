@@ -26,7 +26,7 @@ export interface PythonProject {
     status: "measured"; sha256: string; file?: string;
     requirements: { name: string; kind: string; scope?: string; group?: string; marker?: string | null;
       specifier?: string; match?: string; version?: string | null; pypi?: boolean; advisories?: string[] | null }[];
-    lock?: { status: string; records?: number; sha256?: string };
+    lock?: { status: string; file?: string; reason?: string; records?: number; sha256?: string };
     includes?: { group: string; includes: string }[];
     snapshot?: { sha256: string; asOfUtc: string } | null;
   };
@@ -56,13 +56,17 @@ const dependencyFields = {
   match: { enum: ["conditional", "direct-reference", "not-locked", "ambiguous", "unconstrained", "compatible", "incompatible"] },
   advisories: nullable({ ...array({ type: "string", pattern: "^[a-zA-Z0-9_.-]{1,128}$" }), uniqueItems: true })
 };
-const inventoryFields = {
+const inventoryFields = (version: number) => ({
   file: { enum: ["pyproject.toml", "setup.cfg"] },
   includes: array(object({ group: text, includes: text })),
   snapshot: nullable(object({ sha256: digest, asOfUtc: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" } })),
-  lock: { oneOf: [object({ status: { enum: ["missing", "unavailable"] } }),
+  lock: version >= 4 ? { oneOf: [
+    object({ status: { const: "missing" } }),
+    object({ status: { const: "unavailable" }, reason: { enum: ["multiple-lockfiles", "unsupported-or-unreadable"] } }),
+    object({ status: { const: "measured" }, file: { enum: ["uv.lock", "poetry.lock", "pylock.toml"] }, sha256: digest, records: count })
+  ] } : { oneOf: [object({ status: { enum: ["missing", "unavailable"] } }),
     object({ status: { const: "measured" }, sha256: digest, records: count })] }
-};
+});
 const validator = (version: number) => new Ajv2020().compile<PythonProject>(object({
   status: { const: "complete" }, version: { const: version }, runId: text, auditId: text, selectionFingerprint: digest,
   modules: array(object({
@@ -81,7 +85,7 @@ const validator = (version: number) => new Ajv2020().compile<PythonProject>(obje
   documentation: measured({ file: { type: "string", pattern: "^([Rr][Ee][Aa][Dd][Mm][Ee])([.](md|rst|txt))?$" },
     substantive: flag, usage: flag, testing: flag,
     ...(version >= 4 ? { signals: object({ usage: readmeSignal, testing: readmeSignal }) } : {}) }),
-  dependencies: measured({ ...(version >= 2 ? inventoryFields : {}), requirements: array(object({
+  dependencies: measured({ ...(version >= 2 ? inventoryFields(version) : {}), requirements: array(object({
     ...(version >= 2 ? dependencyFields : {}),
     name: { type: "string", pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" },
     kind: { enum: ["unconstrained", "constrained", "insecure-url", "mutable-url", "immutable-url"] }
