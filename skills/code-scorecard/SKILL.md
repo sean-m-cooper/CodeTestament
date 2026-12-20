@@ -99,9 +99,9 @@ For Cargo.toml crates/workspaces, read [Rust setup, scoring and reporting](rust.
 
 Read [python.md](python.md) and check the actual producer version before reporting. Use only validated dimensions with `status: scored`. Show the number scored out of nine beside the mean. Respect documented choices and do not invent Python CMAI codes.
 
-**Python 0.19.0** reports direct and delegated checks separately. Include the assessed, conditional, skipped and placeholder counts. A high static Testing score cannot establish broad coverage or successful execution.
+**Python 0.18.0 and 0.19.0** report direct and delegated checks separately. Include the assessed, conditional, skipped and placeholder counts. A high static Testing score cannot establish broad coverage or successful execution.
 
-**Python 0.17.0 and 0.19.0** require assessable calls for Security and runtime source, lock or advisory checks for Dependency Management. Report the assessed and unresolved counts. A skipped dimension contributes nothing to the mean. Only report advisory observations from the supplied dated snapshot.
+**Python 0.17.0 through 0.19.0** require assessable calls for Security and runtime source, lock or advisory checks for Dependency Management. Report the assessed and unresolved counts. A skipped dimension contributes nothing to the mean. Only report advisory observations from the supplied dated snapshot.
 
 **Python 0.16.0 through 0.19.0** support all nine dimensions with partial scopes. Show the supplied Complexity & Decomposition score and both available components. For Error Handling, report unexplained empty handlers, eligible handlers and unresolved exclusions. For Async/Blocking Usage, report affected and eligible owners plus unresolved paths. Describe dependency source integrity separately from package health. Never infer runtime safety, coverage or successful tests.
 

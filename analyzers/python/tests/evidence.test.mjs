@@ -1437,7 +1437,7 @@ test('compatible async score drops gate while complexity remains unchanged', t =
 test('nine scores replay from scoped evidence and reject detached or inconsistent measurements', t => {
   const f = fixture(t);
   f.write('pyproject.toml', '[project]\nname="demo"\ndependencies=["httpx>=0.26", "redacted @ http://user:DO_NOT_RETAIN@example.org/archive.zip"]\n');
-  f.write('README.md', '# Example\nInstallation and usage instructions for this package. Run pytest to check behavior.\n');
+  f.write('README.md', '# Example\nInstall with pip install demo. Run pytest to check behavior.\n');
   f.write('app.py', 'import requests as http\nimport time\nasync def load(url):\n    try:\n        time.sleep(1)\n        return http.get(url, verify=False)\n    except Exception:\n        pass\n');
   f.write('tests/test_app.py', 'import pytest\ndef test_ok(): assert result == expected\n@pytest.mark.skip\ndef test_future(): assert False\n');
   const { evidence, output } = f.run();
@@ -1657,5 +1657,22 @@ class Worker:
   const call = d.contextReview.functions.find(row => row.member === 'Worker.run').calls[0];
   assert.equal(call.localCallee.reason, 'unique-same-class-method');
   call.localCallee.definition.member = 'Other.read';
+  assert.throws(() => validateEvidence(evidence));
+});
+
+test('README guidance distinguishes a test client from instructions and binds guide lines', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def run(): return 1\n');
+  f.write('README.md', '# Installation\nInstall this library to create a test client for your API. 100% test coverage.\n');
+  assert.equal(f.run().evidence.dimensions.documentation.score, 4);
+  f.write('README.md', '# Demo\nInstall with pip install demo. A test client for Python developers.\n');
+  assert.equal(f.run().evidence.dimensions.documentation.score, 7);
+  f.write('README.md', '# Demo\nInstall with pip install demo.\n[Contribution guide](CONTRIBUTING.md)\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  assert.equal(evidence.dimensions.documentation.score, 10);
+  const signals = evidence.dimensions.architecture.projectMetrics.documentation.signals;
+  assert.deepEqual(signals.testing, { kind: 'guide', line: 3 });
+  signals.testing.line++;
   assert.throws(() => validateEvidence(evidence));
 });

@@ -18,7 +18,7 @@ runs omit project documentation, test discovery and dependency grades.
 | Architecture | Count distinct static import targets per production module, excluding standard-library spellings, package initializers, future imports, explicit same-name reexports and conventional TYPE_CHECKING blocks. Over 10 is a hotspot. Score 10 − min(6, 12 × hotspot fraction) − min(4, 2 × max(0, peak / 10 − 1)). This measures syntax, not resolved dependencies or responsibility boundaries. |
 | Testing | Count active definitions and recognized checks separately. For eligible cases, score (2 × active + 8 × checked) / eligible. Conditional cases stay outside the denominator. Skips and placeholders receive zero. See the static discovery limits below. |
 | Security | Count assessed production calls in the lexical catalogue below. Zero, one or multiple flagged calls score 10, 6 or 4 when at least one call is assessable. Absent or wholly unresolved populations are unavailable. |
-| Documentation | A root README with at least 40 alphanumeric characters earns 4, with 3 each for usage/install/examples and testing/contribution terms. Missing README earns zero. Unreadable input is unavailable. |
+| Documentation | A root README with at least 40 alphanumeric characters earns 4, with 3 each for usage or installation guidance and test or contribution guidance. Commands, Python examples and guide references supply line evidence. A badge, feature claim or heading alone earns no guidance points. Missing README earns zero. Unreadable input is unavailable. |
 | Dependency Management | Only unconditional runtime requirements with an assessable check contribute. Start at 10. Plain HTTP and exact advisory matches cap at 2, an incompatible lock at 4, and a mutable direct reference at 6. Apply the lowest cap once. No applicable check means unavailable. |
 
 Statement and MI ladders interpolate linearly. The weakest fifth (rounded up)
@@ -40,6 +40,16 @@ inherited-only methods and ambiguous bindings supply no inferred target.
 A source link cannot establish runtime dispatch. Report affected bodies,
 eligible bodies and bodies with unresolved paths together. Unknowns incur
 no deduction. The catalogue still excludes general filesystem operations.
+
+## Documentation applicability
+
+Use the first matching line for each signal in `documentation.signals`.
+Recognized forms include package installation commands, interactive imports,
+imports in fenced Python examples, test commands and relevant Markdown or
+reStructuredText guide references. A reference is evidence of direction only.
+The analyzer does not fetch links, execute examples or verify their accuracy.
+It ignores HTML comments, image badges and lines longer than 4,096 characters
+when collecting guidance. Earlier profiles used a keyword match.
 
 ## Testing applicability
 

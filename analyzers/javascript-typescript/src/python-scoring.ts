@@ -178,7 +178,8 @@ function documentation(doc: PythonProject["documentation"]): Dimension {
   const usage = readme && doc.status === "measured" && doc.usage;
   const testing = readme && doc.status === "measured" && doc.testing;
   return grade("documentation", Number(readme) * 4 + Number(usage) * 3 + Number(testing) * 3,
-    "Root README presence and usage and testing/contribution signals.", { readme, usage, testing }, [],
+    doc.status === "measured" && doc.signals ? "Substantive root README with installation or usage and test or contribution guidance." :
+      "Root README presence and usage and testing/contribution signals.", { readme, usage, testing }, [],
     ["root-readme"], ["prose-accuracy", "api-completeness"]);
 }
 
@@ -269,6 +270,7 @@ export function scoreProject(d: Dimensions, project: PythonProject, facts: Sourc
       d[key] = skip(key, "No selected production implementations.");
   }
   d.architecture.projectMetrics = project;
+  if (project.version >= 4) d.documentation.measurementHash = hash(JSON.stringify(project.documentation));
   if (project.version >= 3) d.testing.measurementHash = hash(JSON.stringify(project.tests));
   if (project.version >= 2) {
     d.security.measurementHash = hash(JSON.stringify(project.modules.map(m => [m.file, m.security])));

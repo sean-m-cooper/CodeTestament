@@ -9,6 +9,20 @@ import project_metrics as metrics
 
 
 class ProjectMetricsTests(unittest.TestCase):
+    def test_readme_requires_guidance_and_preserves_line_evidence(self):
+        for line in ("# Installation\nA test client. 100% test coverage.", "pytest is supported",
+                     "![Testing](https://ci.invalid/testing/badge.svg)", "[Installation](#)",
+                     "<!-- run pytest -->", "A list of examples for testing contributions."):
+            self.assertEqual(metrics.readme_signals(line), {"usage": None, "testing": None})
+        for usage, tests in [("$ python -m pip install lib", "Run pytest to check changes"),
+                             ("[Quick start](guide.md)", "[Contributing](CONTRIBUTING.md)"),
+                             ("See ``docs/intro/install.txt``", "`Testing <tests.rst>`_"),
+                             (">>> import lib", "python -m unittest discover")]:
+            result = metrics.readme_signals(f"{usage}\n\n{tests}")
+            self.assertEqual(result["usage"]["line"], 1)
+            self.assertEqual(result["testing"]["line"], 3)
+        self.assertEqual(metrics.readme_signals("```python\nimport lib\n```")["usage"]["line"], 2)
+
     def test_references_retain_only_normalized_name_and_integrity_kind(self):
         for url, kind in [
             ("git+https://example.org/repo@" + "a" * 40, "immutable-url"),

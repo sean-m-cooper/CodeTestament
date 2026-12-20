@@ -368,7 +368,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
   await t.test('all nine scores survive installed analysis, inspection, import and tamper detection', () => {
     write('app/pyproject.toml', '[project]\nname="demo"\ndependencies=["requests>=2", "pinned @ git+https://example.org/demo@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]\n');
     write('app/src/task.py', 'import requests\nasync def task():\n    requests.get(url, verify=True)\n    try: await run()\n    except Exception: pass\n');
-    write('app/README.md', '# Installation\nUsage and testing examples for this small Python project.\n');
+    write('app/README.md', '# Installation\nInstall with pip install demo. Run pytest to check behavior.\n');
     const run = success('--ecosystem', 'python');
     const inspection = readJson(run.artifacts.inspection);
     const { dimensions } = inspection.evidence;

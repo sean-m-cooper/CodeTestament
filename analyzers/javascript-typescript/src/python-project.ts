@@ -20,6 +20,7 @@ export interface PythonProject {
   }[];
   documentation: Absent | {
     status: "measured"; file: string; sha256: string; substantive: boolean; usage: boolean; testing: boolean;
+    signals?: Record<"usage" | "testing", { kind: "command" | "guide"; line: number } | null>;
   };
   dependencies: Absent | {
     status: "measured"; sha256: string; file?: string;
@@ -45,6 +46,7 @@ const measured = (fields: Record<string, unknown>) => ({ oneOf: [
   object({ status: { const: "measured" }, sha256: digest, ...fields })
 ] });
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const readmeSignal = nullable(object({ kind: { enum: ["command", "guide"] }, line }));
 const securityFields = {
   api: text, status: { enum: ["assessed", "flagged", "unresolved"] }, reason: text
 };
@@ -77,7 +79,8 @@ const validator = (version: number) => new Ajv2020().compile<PythonProject>(obje
         helper: nullable(object({ file: text, member: text, line })) } : {}) }))
   })),
   documentation: measured({ file: { type: "string", pattern: "^([Rr][Ee][Aa][Dd][Mm][Ee])([.](md|rst|txt))?$" },
-    substantive: flag, usage: flag, testing: flag }),
+    substantive: flag, usage: flag, testing: flag,
+    ...(version >= 4 ? { signals: object({ usage: readmeSignal, testing: readmeSignal }) } : {}) }),
   dependencies: measured({ ...(version >= 2 ? inventoryFields : {}), requirements: array(object({
     ...(version >= 2 ? dependencyFields : {}),
     name: { type: "string", pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" },
@@ -122,6 +125,10 @@ export function validateProject(value: unknown, facts: SourceFacts, subject: Evi
   const validate = version === 1 ? validateLegacy : version === 2 ? validateHealth : version === 3 ? validateTesting : validateCurrent;
   if (!validate(value)) throw new Error("Invalid Python project measurements: " + JSON.stringify(validate.errors));
   if (version >= 2) checkHealth(value);
+  const doc = value.documentation;
+  if (version >= 4 && doc.status === "measured" &&
+    (doc.usage !== Boolean(doc.signals?.usage) || doc.testing !== Boolean(doc.signals?.testing)))
+    throw new Error("Inconsistent Python documentation evidence.");
   if (version >= 3) {
     const files = new Set(value.tests.filter(f => f.status === "measured").map(f => f.file));
     for (const file of value.tests) for (const row of file.cases) {

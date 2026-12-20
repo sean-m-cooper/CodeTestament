@@ -120,6 +120,59 @@ def checked(root, file):
     return path
 
 
+# Keep only the first supporting line and its kind. Never retain README prose or URLs.
+INSTALL = re.compile(r"\b(?:(?:(?:pip3?|pipx|conda)\s+install|(?:uv|poetry)\s+add)\s+[^\s`]+|(?:uv sync|poetry install|pdm install)\b)", re.I)
+TEST_RUN = re.compile(
+    r"(?:^|\brun\s+|`|\$\s+)(?:(?:uv run|poetry run|pdm run|python3? -m|py -m|coverage run -m)\s+)?"
+    r"(?:pytest|unittest|tox|nox|make tests?|python3? (?:manage\.py test|runtests\.py))(?=$|[`.,;]|\s+(?:-|tests?\b|discover\b|to\b|[./]))", re.I)
+GUIDE = re.compile(r"(?<!!)\[([^\[\]]{1,120})\]\(([^()\s]+)\)|"
+                   r"`([^`<>\n]{1,80})<([^<>\s]+)>`_|"
+                   r"(https?://[^\s<>]+|(?:docs?/|\.{1,2}/)[\w./-]+\.(?:txt|md|rst))", re.I)
+USAGE_GUIDE = re.compile(r"\b(?:install(?:ation|ing)?|usage|examples?|quick[- ]?start|getting[- ]started|tutorial\d*)\b", re.I)
+TEST_GUIDE = re.compile(r"\b(?:testing|running[- ](?:the[- ])?(?:unit[- ])?tests|contribut(?:e|ing|ion))\b", re.I)
+
+
+def guide_kinds(line):
+    for match in GUIDE.finditer(line):
+        label, url, rst, target, plain = match.groups()
+        dest = (url or target or plain).rstrip(".,")
+        if dest in ("", "#") or re.search(r"(?:shields\.io|/badge[s]?/|\.(?:svg|png|jpg)(?:\?|$))", dest, re.I):
+            continue
+        if ":" in dest and not dest.startswith(("http://", "https://")):
+            continue
+        value = (label or rst or "") + " " + dest
+        if USAGE_GUIDE.search(value):
+            yield "usage"
+        if TEST_GUIDE.search(value):
+            yield "testing"
+
+
+def readme_signals(text):
+    signals = {}
+    in_comment = python_block = False
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if in_comment or "<!--" in line:
+            in_comment = "-->" not in line
+            continue
+        if not line or len(line) > 4096 or line.startswith((".. image::", ".. badge::", ".. figure::")):
+            continue
+        line = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", line)
+        if line.startswith(("```", "~~~")):
+            python_block = line[3:].strip().lower() in ("python", "py", "pycon")
+            continue
+        if INSTALL.search(line) or line.startswith((">>> import ", ">>> from ")) or (
+                python_block and line.startswith(("import ", "from "))):
+            signals.setdefault("usage", {"kind": "command", "line": number})
+        if TEST_RUN.search(line):
+            signals.setdefault("testing", {"kind": "command", "line": number})
+        for key in guide_kinds(line):
+            signals.setdefault(key, {"kind": "guide", "line": number})
+        if len(signals) == 2:
+            break
+    return {key: signals.get(key) for key in ("usage", "testing")}
+
+
 def documentation(root):
     for name in ("README.md", "README.rst", "README.txt", "README", "readme.md", "readme.rst"):
         if not (root / name).exists() and not linked(root / name):
@@ -128,10 +181,10 @@ def documentation(root):
             text = checked(root, name).read_text(encoding="utf-8-sig")
         except (OSError, ValueError):
             return {"status": "unavailable"}
+        signals = readme_signals(text)
         return {"status": "measured", "file": name, "sha256": digest(text),
                 "substantive": len(re.sub(r"[\W_]", "", text)) >= 40,
-                "usage": bool(re.search(r"\b(usage|install(?:ation|ing)?|quick[ -]?start|examples?|getting started)\b", text, re.I)),
-                "testing": bool(re.search(r"\b(tests?|testing|pytest|contribut(?:e|ing|ions?))\b", text, re.I))}
+                "usage": bool(signals["usage"]), "testing": bool(signals["testing"]), "signals": signals}
     return {"status": "missing"}
 
 

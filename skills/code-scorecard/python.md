@@ -10,6 +10,10 @@ Follow [package selection and migration](bootstrap.md#package-selection-and-code
 node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.3 --npm-package <path-to-codetestament-0.9.3.tgz>
 ```
 
+## Python 0.19.0 Documentation
+
+Use `architecture.projectMetrics.documentation.signals` to identify the first command, example or guide line for usage and testing. A README heading, badge or mention alone supplies no guidance credit. Links and commands have not been verified or executed.
+
 ## Python 0.19.0 async reporting
 
 Report affected and eligible async bodies and the count with unresolved paths, even for a 10. Direct same-class synchronous methods can now supply bounded paths. A source match cannot establish runtime dispatch or actual latency. Preserve documented choices and thread offloads.
