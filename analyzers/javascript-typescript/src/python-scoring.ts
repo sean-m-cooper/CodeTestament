@@ -171,19 +171,80 @@ function dependencies(report: PythonProject["dependencies"]): Dimension {
     ["static-project-dependencies", "direct-url-transport-and-immutability"], ["advisories", "resolution", "transitives", "upgrade-compatibility"]);
 }
 
+function securityUsage(project: PythonProject): Dimension {
+  const sites = project.modules.flatMap(m => m.security.map(site => ({ file: m.file, site })));
+  const assessed = sites.filter(({ site }) => site.status !== "unresolved");
+  const warnings = assessed.filter(({ site }) => site.status === "flagged").map(({ file, site }) =>
+    finding(site.kind, file, site.line, "Review the call and its inputs. The pattern alone cannot establish exploitability.",
+      site, String(site.column)));
+  const counts = new Map<string, { assessed: number; unresolved: number; flagged: number }>();
+  for (const { site } of sites) {
+    const row = counts.get(site.kind) ?? { assessed: 0, unresolved: 0, flagged: 0 };
+    if (site.status === "unresolved") row.unresolved++;
+    else row.assessed++;
+    if (site.status === "flagged") row.flagged++;
+    counts.set(site.kind, row);
+  }
+  const summary = { candidates: sites.length, assessed: assessed.length, unresolved: sites.length - assessed.length,
+    flagged: warnings.length, byRule: Object.fromEntries(counts) };
+  const dimension = assessed.length ? grade("security-usage", warnings.length ? warnings.length === 1 ? 6 : 4 : 10,
+    "Assessed shell invocation, TLS configuration and YAML loading calls. Unknown sites receive no credit.",
+    summary, warnings, ["lexical-imports", "catalogue-calls"], ["data-flow", "runtime-security", "unresolved-sites"]) :
+    skip("security-usage", sites.length ? "All recognized security calls have unresolved bindings or options." :
+      "No calls in the supported Python security catalogue.");
+  return { ...dimension, summary };
+}
+
+function dependencyHealth(report: PythonProject["dependencies"]): Dimension {
+  if (report.status !== "measured")
+    return skip("dependency-health", report.status === "single-file" ? "Single-file selection has no project dependency inventory." :
+      report.status === "missing" ? "No supported Python dependency manifest." : "Unsupported, dynamic or unreadable project dependencies.");
+  const runtime = report.requirements.filter(r => r.scope === "runtime");
+  const checks = runtime.filter(r => !r.marker && (r.kind.endsWith("-url") ||
+    ["compatible", "incompatible"].includes(r.match!) || r.advisories !== null));
+  const risks = new Map<string, { score: number; category: string; message: string; observations: Record<string, unknown> }>();
+  for (const row of checks) {
+    function add(score: number, category: string, message: string) {
+      const key = row.name + "/" + category;
+      if ((risks.get(key)?.score ?? 10) > score)
+        risks.set(key, { score, category, message, observations: { name: row.name, kind: row.kind,
+          specifier: row.specifier, lockedVersion: row.version, advisories: row.advisories } });
+    }
+    if (row.kind === "insecure-url") add(2, "dependencyReference", "Review plain HTTP transport for this dependency.");
+    if (row.kind === "mutable-url") add(6, "dependencyReference", "Review whether the direct source needs an immutable revision.");
+    if (row.match === "incompatible") add(4, "dependencyLockMismatch", "The unique locked version falls outside the declared requirement.");
+    if (row.advisories?.length) add(2, "dependencyAdvisory", "Review advisory IDs for this locked version in the supplied snapshot.");
+  }
+  const findings = [...risks].map(([key, r]) => finding(r.category, report.file!, undefined, r.message, r.observations, key));
+  const summary = { declarations: report.requirements.length, runtime: runtime.length, assessed: checks.length,
+    unresolved: runtime.length - checks.length, locked: runtime.filter(r => r.version).length,
+    checkedAdvisories: runtime.filter(r => r.advisories !== null).length,
+    snapshot: report.snapshot, lock: report.lock, flagged: findings.length };
+  const dimension = checks.length ? grade("dependency-health", Math.min(10, ...[...risks.values()].map(r => r.score)),
+    "Runtime direct references, unambiguous uv.lock constraint matches and supplied exact-version advisory records.",
+    summary, findings, ["direct-references", "runtime-lock-consistency", "supplied-advisories"],
+    ["transitive-health", "freshness", "inactive-groups", "conditional-requirements", "runtime-compatibility"]) :
+    skip("dependency-health", "No assessable runtime direct references, locked constraints or exact advisory observations.");
+  return { ...dimension, summary };
+}
+
 export function scoreProject(d: Dimensions, project: PythonProject, facts: SourceFacts,
   bodies: PythonDecomposition, context: PythonErrorContext) {
   d.errorHandling = { ...d.errorHandling, ...handling(context, project) };
   if (facts.functions.some(fn => fn.population === "production")) {
     structure(d, project, bodies);
     d.architecture = architecture(project);
-    d.security = security(project);
+    d.security = project.version === 2 ? securityUsage(project) : security(project);
     d.testing = testing(project, facts);
     d.documentation = documentation(project.documentation);
-    d.dependencyManagement = dependencies(project.dependencies);
+    d.dependencyManagement = project.version === 2 ? dependencyHealth(project.dependencies) : dependencies(project.dependencies);
   } else {
     for (const key of ["maintainability", "architecture", "security", "testing", "documentation", "dependencyManagement"] as const)
       d[key] = skip(key, "No selected production implementations.");
   }
   d.architecture.projectMetrics = project;
+  if (project.version === 2) {
+    d.security.measurementHash = hash(JSON.stringify(project.modules.map(m => [m.file, m.security])));
+    d.dependencyManagement.measurementHash = hash(JSON.stringify(project.dependencies));
+  }
 }

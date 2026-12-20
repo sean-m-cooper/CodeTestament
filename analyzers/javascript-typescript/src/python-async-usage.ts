@@ -1,3 +1,4 @@
+import { pythonReviewTarget } from "./python-subject.js";
 import { isDeepStrictEqual } from "node:util";
 import type { SourceFacts } from "#source-facts/contract.mjs";
 import type { Evidence } from "./evidence.js";
@@ -110,7 +111,7 @@ export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: 
   requireValue(report.schemaVersion === 1 && report.artifactKind === "experimental-python-async-usage-review" && report.policy === asyncUsagePolicy &&
     isDeepStrictEqual(report.producer, { name: "codemetrics-ai/python-async-usage", version: "0.1.0-experimental" }), "unsupported producer/policy");
   requireValue(report.runId === ids.runId && report.auditId === ids.auditId, "stale invocation identities");
-  const target = subject.entryPoint.replaceAll("\\", "/").endsWith("/pyproject.toml") ? subject.root : subject.entryPoint;
+  const target = pythonReviewTarget(subject);
   requireValue(isDeepStrictEqual(report.subject, { root: subject.root, entryPoint: target }) && isDeepStrictEqual(report.selection, facts.selection) &&
     isDeepStrictEqual(report.sourceFactsProducer, facts.producer) && report.sourceFactsPolicy === facts.measurementPolicy, "source provenance mismatch");
   const configuration = { policy: asyncUsagePolicy, selectionFingerprint: facts.selection!.configurationFingerprint, parserVersion: facts.producer.parserVersion,

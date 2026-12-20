@@ -73,10 +73,49 @@ yaml.safe_load(data)
 yaml.unsafe_load(data)
 custom.unsafe_load(data)
 """)
-        bindings = metrics.import_bindings(tree)
-        self.assertEqual([metrics.security_kind(stmt.value, bindings) for stmt in tree.body[3:]],
-                         ["dynamicShell", None, None, "disabledTlsVerification", None,
-                          None, "unsafeYamlLoader", None])
+        rows = metrics.sites(tree)
+        self.assertEqual([r["kind"] for r in rows if r["status"] == "flagged"],
+                         ["dynamicShell", "disabledTlsVerification", "unsafeYamlLoader"])
+        self.assertEqual(len(rows), 7)
+
+    def test_scoped_imports_unknown_options_and_shadowing(self):
+        tree = ast.parse("""
+import requests
+def other(requests):
+    requests.get(url, verify=False)
+def load():
+    from httpx import get as fetch
+    fetch(url, verify=False)
+    requests.get(url, verify=False)
+    requests.post(url, **options)
+    requests.get(url, verify=flag)
+    return [requests.get(url) for requests in items]
+""")
+        self.assertEqual([r["status"] for r in metrics.sites(tree)],
+                         ["unresolved", "flagged", "flagged", "unresolved", "unresolved", "unresolved"])
+
+    def test_catalogue_distinguishes_safe_explicit_and_unknown_loaders(self):
+        tree = ast.parse("""
+import yaml
+import ssl
+import os
+from asyncio import create_subprocess_shell
+yaml.load(data, Loader=yaml.SafeLoader)
+yaml.load(data, Loader=custom)
+yaml.load(data, Loader=yaml.UnsafeLoader)
+ssl.create_default_context()
+ssl._create_unverified_context()
+os.system(command)
+create_subprocess_shell("fixed")
+""")
+        self.assertEqual([r["status"] for r in metrics.sites(tree)],
+                         ["assessed", "unresolved", "flagged", "assessed", "flagged", "flagged", "assessed"])
+
+    def test_marker_validation_and_url_path_are_distinct_from_vcs_revision(self):
+        with self.assertRaises(ValueError):
+            metrics.requirement("example>=1; invalid-marker")
+        self.assertEqual(metrics.requirement("one @ https://example.org/pkg@" + "a"*40)["kind"], "mutable-url")
+        self.assertEqual(metrics.requirement("one @ https://example.org/pkg?x=1&sha256=" + "a"*64)["kind"], "mutable-url")
 
     def test_type_only_reexports_and_standard_library_imports_do_not_inflate_fan_out(self):
         tree = ast.parse("""

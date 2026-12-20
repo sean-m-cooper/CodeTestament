@@ -7,22 +7,32 @@ Use the tool version in validated evidence. Node.js 20+ and Python 3.12 are requ
 Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for pins and historical imports. The published `codetestament@0.8.0` default includes adapter 0.15.0. For the local nine-dimension candidate use the matching archive and explicit selection.
 
 ```sh
-node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.0 --npm-package <path-to-codetestament-0.9.0.tgz>
+node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.1 --npm-package <path-to-codetestament-0.9.1.tgz>
 ```
 
-## Python 0.16.0 reporting
+## Python 0.17.0 reporting
 
-Use `python-scoped-nine-v1` with the packaged `dist/python/SCORING.md`. Report the mean of scored dimensions once and label it **partial assessment, N/9 dimensions scored**. For each skipped dimension give the producer's reason. Never replace missing scores with a qualitative grade. The version-specific rules here take precedence over historical review instructions below.
+Use `python-scoped-nine-v2`. Keep this profile separate from the 0.16.0 baseline. Both profiles use the common conventions below.
+
+- Use `security.summary` and `dependencyManagement.summary` when present. Report assessed, unresolved and flagged counts. The raw site rows, including the API spelling, reason and location, live under `architecture.projectMetrics.modules[].security`. A skipped dimension has no score. State the producer's reason.
+- Security covers shell calls, TLS settings and YAML loaders. Unresolved bindings, options and loaders receive no credit. Review flagged calls in context.
+- Inspect `architecture.projectMetrics.dependencies` for declaration groups, markers, direct references, lock coverage and exact advisory matches. Separate runtime dependencies from extras, development groups and build inputs. A compatible locked version only establishes agreement with the declared constraint.
+- The optional `--python-advisories-json <file>` is resolved relative to `--repo` on fresh runs. See the packaged `dist/python/SCORING.md` for the snapshot format. Report the date and number of exact matches. Missing input or a missing package/version in the snapshot means unknown. Never infer the absence of vulnerabilities, freshness or complete resolution.
+- Discovery prefers `pyproject.toml` then a static `setup.cfg` with `install_requires`. The helper also accepts a directory. Use Python 0.17.0 for direct `setup.cfg` entry points.
+
+## Python 0.16.0 and 0.17.0 reporting
+
+For 0.16.0 use `python-scoped-nine-v1` with the packaged `dist/python/SCORING.md`. Report the mean of scored dimensions once and label it **partial assessment, N/9 dimensions scored**. For each skipped dimension give the producer's reason. Never replace missing scores with a qualitative grade. The version-specific rules here take precedence over historical review instructions below.
 
 - Show the supplied Complexity & Decomposition score, `methodComplexity.population.score` and `decompositionPopulation.score`. Lambda-only selections have Method Complexity alone. Nesting, duplication and coverage/CRAP remain informational.
 - Report the weakest fifth and remaining owners for syntax MI. Treat import fan-out as a review lead. Standard-library imports and package initializers are excluded.
 - Use `errorHandling.scoringDecision.inputs` for eligible, affected, documented and unresolved counts. Only unexplained empty handlers affect the score. Unresolved empty handlers contribute neither credit nor penalty. See `architecture.projectMetrics.modules[].emptyHandlers` for disposition reasons. Handler observations and calls are not independent deductions.
 - Preserve Async/Blocking Usage exclusions and unresolved counts. A synchronous project has no async score.
-- Testing covers static test cases and direct checks. Documentation covers root README signals. Security covers selected call patterns. Dependency Management covers direct reference integrity in static `project.dependencies`, with no advisory, compatibility or freshness assessment.
+- Testing covers static test cases and direct checks. Documentation covers root README signals. Security covers selected call patterns. In 0.16.0 Dependency Management covers direct reference integrity in static `project.dependencies`, with no advisory, compatibility or freshness assessment.
 - Read `architecture.projectMetrics` for the retained project inventory. Test files are inspected independently of `--python-include-tests`, which additionally includes their implementation bodies for review. Single-file runs skip Testing, Documentation and Dependency Management.
 - Start a new baseline for this ruleset. Keep 0.15.0 and earlier reports in their recorded scope. The older sections below describe the original individual review contracts.
 
-Discovery selects `pyproject.toml` and stops below a containing manifest. It does not resolve workspace membership, installed-package boundaries, or runtime reachability. A nested manifest outside the requested selection needs a separate run. For repositories without a manifest, explicitly choose a source directory or file. A manifest selects its containing directory; it is not executed or interpreted as analyzer configuration. Python finding paths are relative to that selected directory (or a selected file's parent), recorded as `subject.root`.
+Discovery selects a project manifest and stops below a containing manifest. It does not resolve workspace membership, installed-package boundaries, or runtime reachability. A nested manifest outside the requested selection needs a separate run. For repositories without a manifest, explicitly choose a source directory or file. A manifest selects its containing directory; it is not executed or interpreted as analyzer configuration. Python finding paths are relative to that selected directory (or a selected file's parent), recorded as `subject.root`.
 
 Windows defaults to `py -3.12`; other platforms use `python3` and require it to be version 3.12. `--python <interpreter-path>` selects an interpreter explicitly; a relative helper path is resolved against `--repo`. An unsupported interpreter produces an incomplete run, never an empty success. Do not silently switch parsers or install SDKs to make evidence appear complete.
 
@@ -46,7 +56,7 @@ Pass supplied artifacts with `--python-coverage-json <file>` and optional `--pyt
 node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --python-include 'src/**' --python-coverage-json <coverage.json> --python-collection-manifest <provenance.json> --npm-package <archive.tgz>
 ```
 
-Read `dimensions.codeQuality.coverageReview` and retain its review IDs, input report hash, original collection UUID/timestamps, source binding, selection, and limitations. Coverage/CRAP remains unscored. Through 0.15.0, Testing is unavailable. In 0.16.0 it uses static test signals independently of coverage.
+Read `dimensions.codeQuality.coverageReview` and retain its review IDs, input report hash, original collection UUID/timestamps, source binding, selection, and limitations. Coverage/CRAP remains unscored. Through 0.15.0, Testing is unavailable. From 0.16.0 it uses static test signals independently of coverage.
 
 - `coverage-not-supplied`, missing files, and ambiguous attribution are **unavailable**, not 0% or 100%. A body explicitly reported entirely missing is 0% for that report's test selection.
 - `reported-unverified` rows and `conditional-review-only` CRAP estimates have no source binding. A fresh scorecard run does not refresh old coverage.

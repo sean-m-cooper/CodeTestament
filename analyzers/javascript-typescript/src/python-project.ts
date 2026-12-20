@@ -1,3 +1,4 @@
+import { pythonReviewTarget } from "./python-subject.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { isDeepStrictEqual } from "node:util";
 import type { SourceFacts } from "#source-facts/contract.mjs";
@@ -5,10 +6,10 @@ import type { Evidence } from "./evidence.js";
 
 type Absent = { status: "single-file" | "unavailable" | "missing" };
 export interface PythonProject {
-  status: "complete"; version: 1; runId: string; auditId: string; selectionFingerprint: string;
+  status: "complete"; version: 1 | 2; runId: string; auditId: string; selectionFingerprint: string;
   modules: {
     file: string; sha256: string; imports: string[];
-    security: { kind: string; line: number; column: number }[];
+    security: { api?: string; status?: string; reason?: string; kind: string; line: number; column: number }[];
     emptyHandlers: { id: string; classification: string; reasons: string[]; continuation: string }[];
     volumes: { id: string; tokens: number; unique: number }[];
   }[];
@@ -20,7 +21,12 @@ export interface PythonProject {
     status: "measured"; file: string; sha256: string; substantive: boolean; usage: boolean; testing: boolean;
   };
   dependencies: Absent | {
-    status: "measured"; sha256: string; requirements: { name: string; kind: string }[];
+    status: "measured"; sha256: string; file?: string;
+    requirements: { name: string; kind: string; scope?: string; group?: string; marker?: string | null;
+      specifier?: string; match?: string; version?: string | null; pypi?: boolean; advisories?: string[] | null }[];
+    lock?: { status: string; records?: number; sha256?: string };
+    includes?: { group: string; includes: string }[];
+    snapshot?: { sha256: string; asOfUtc: string } | null;
   };
 }
 
@@ -37,11 +43,28 @@ const measured = (fields: Record<string, unknown>) => ({ oneOf: [
   object({ status: { enum: ["single-file", "unavailable", "missing"] } }),
   object({ status: { const: "measured" }, sha256: digest, ...fields })
 ] });
-const validate = new Ajv2020().compile<PythonProject>(object({
-  status: { const: "complete" }, version: { const: 1 }, runId: text, auditId: text, selectionFingerprint: digest,
+const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const securityFields = {
+  api: text, status: { enum: ["assessed", "flagged", "unresolved"] }, reason: text
+};
+const dependencyFields = {
+  scope: { enum: ["runtime", "extra", "build", "group"] }, group: { type: "string" },
+  marker: nullable(text), specifier: { type: "string" }, version: nullable(text), pypi: flag,
+  match: { enum: ["conditional", "direct-reference", "not-locked", "ambiguous", "unconstrained", "compatible", "incompatible"] },
+  advisories: nullable({ ...array({ type: "string", pattern: "^[a-zA-Z0-9_.-]{1,128}$" }), uniqueItems: true })
+};
+const inventoryFields = {
+  file: { enum: ["pyproject.toml", "setup.cfg"] },
+  includes: array(object({ group: text, includes: text })),
+  snapshot: nullable(object({ sha256: digest, asOfUtc: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" } })),
+  lock: { oneOf: [object({ status: { enum: ["missing", "unavailable"] } }),
+    object({ status: { const: "measured" }, sha256: digest, records: count })] }
+};
+const validator = (version: number) => new Ajv2020().compile<PythonProject>(object({
+  status: { const: "complete" }, version: { const: version }, runId: text, auditId: text, selectionFingerprint: digest,
   modules: array(object({
     file: text, sha256: digest, imports: { ...array(text), uniqueItems: true },
-    security: array(object({ kind: { enum: ["dynamicShell", "disabledTlsVerification", "unsafeYamlLoader"] }, line, column: count })),
+    security: array(object({ kind: { enum: ["dynamicShell", "disabledTlsVerification", "unsafeYamlLoader", ...(version === 2 ? ["unverifiedContext"] : [])] }, line, column: count, ...(version === 2 ? securityFields : {}) })),
     emptyHandlers: array(object({ id: digest, continuation: text, reasons: array(text),
       classification: { enum: ["unresolved", "unexplained-swallowing-candidate", "explicit-fallback", "propagation", "mixed-explicit-disposition"] } })),
     volumes: array(object({ id: digest, tokens: count, unique: count }))
@@ -52,20 +75,52 @@ const validate = new Ajv2020().compile<PythonProject>(object({
   })),
   documentation: measured({ file: { type: "string", pattern: "^([Rr][Ee][Aa][Dd][Mm][Ee])([.](md|rst|txt))?$" },
     substantive: flag, usage: flag, testing: flag }),
-  dependencies: measured({ requirements: array(object({
+  dependencies: measured({ ...(version === 2 ? inventoryFields : {}), requirements: array(object({
+    ...(version === 2 ? dependencyFields : {}),
     name: { type: "string", pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" },
     kind: { enum: ["unconstrained", "constrained", "insecure-url", "mutable-url", "immutable-url"] }
   })) })
 }));
 
+const validateLegacy = validator(1);
+const validateCurrent = validator(2);
+
+function checkHealth(project: PythonProject) {
+  const report = project.dependencies;
+  if (report.status === "measured") {
+    for (const row of report.requirements) {
+      const locked = ["compatible", "incompatible", "unconstrained"].includes(row.match!);
+      if (locked !== Boolean(row.version) || (locked && report.lock?.status !== "measured") ||
+          Boolean(row.marker) !== (row.match === "conditional") ||
+          (!row.marker && row.kind.endsWith("-url") !== (row.match === "direct-reference")) ||
+          (row.pypi && !locked) || (row.advisories && (!report.snapshot || !row.pypi)) ||
+          (row.kind === "constrained") !== Boolean(row.specifier) ||
+          (row.match === "unconstrained" && row.kind !== "unconstrained") ||
+          (["compatible", "incompatible"].includes(row.match!) && row.kind !== "constrained"))
+        throw new Error("Inconsistent Python dependency observation.");
+    }
+  }
+  const flagged = new Map([["nonliteral-command", "dynamicShell"], ["verify-false", "disabledTlsVerification"],
+    ["unverified-context", "unverifiedContext"], ["unsafe-loader", "unsafeYamlLoader"]]);
+  const unresolved = ["ambiguous-binding", "unknown-loader", "dynamic-option", "positional-option", "unknown-command"];
+  const assessed = ["safe-loader", "literal-command", "shell-disabled-or-default", "verify-enabled-or-default", "default-context"];
+  for (const file of project.modules) for (const site of file.security) {
+    const valid = site.status === "flagged" ? flagged.get(site.reason!) === site.kind :
+      (site.status === "assessed" ? assessed : unresolved).includes(site.reason!);
+    if (!valid) throw new Error("Inconsistent Python security observation.");
+  }
+}
+
 /** Replay uses retained source identities and measurements, never the current worktree. */
 export function validateProject(value: unknown, facts: SourceFacts, subject: Evidence["subject"],
-  ids: { runId: string; auditId: string }): asserts value is PythonProject {
+  ids: { runId: string; auditId: string }, version: 1 | 2): asserts value is PythonProject {
+  const validate = version === 1 ? validateLegacy : validateCurrent;
   if (!validate(value)) throw new Error("Invalid Python project measurements: " + JSON.stringify(validate.errors));
+  if (version === 2) checkHealth(value);
   const selection = facts.selection!;
   if (value.runId !== ids.runId || value.auditId !== ids.auditId || value.selectionFingerprint !== selection.configurationFingerprint)
     throw new Error("Python project invocation or selection mismatch.");
-  const single = subject.entryPoint !== subject.root && !subject.entryPoint.replaceAll("\\", "/").endsWith("/pyproject.toml");
+  const single = pythonReviewTarget(subject) !== subject.root;
   if ([value.documentation, value.dependencies].some(report => (report.status === "single-file") !== single))
     throw new Error("Python project scope mismatch.");
   const sources = selection.files.filter(f => f.category === "production" && f.disposition === "analyzed");

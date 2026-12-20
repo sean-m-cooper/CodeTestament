@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { validateSourceFacts, type SourceFacts } from "#source-facts/contract.mjs";
 import { invocationIds } from "./evidence.js";
+import { pythonManifest } from "./python-subject.js";
 import type { PythonProject } from "./python-project.js";
 import { pythonEvidence } from "./python-evidence.js";
 import { validateDuplication, type PythonDuplication } from "./python-duplication.js";
@@ -23,7 +24,7 @@ export interface PythonOptions {
   project: string; python?: string; runId?: string; auditId?: string;
   include?: string[]; exclude?: string[]; testPath?: string[]; productionPath?: string[];
   includeTests?: boolean; includeGenerated?: boolean; includeSupport?: boolean;
-  coverageJson?: string; collectionManifest?: string;
+  advisoriesJson?: string; coverageJson?: string; collectionManifest?: string;
 }
 
 export function pythonTarget(project: string) {
@@ -33,8 +34,8 @@ export function pythonTarget(project: string) {
   // Normalize at collection/analysis entry, never by consulting disk when reading historical evidence.
   const entryPoint = fs.realpathSync.native(requested);
   const directory = fs.statSync(entryPoint).isDirectory();
-  const manifest = path.basename(entryPoint) === "pyproject.toml";
-  if (!directory && !manifest && !/\.pyi?$/.test(entryPoint)) throw new Error("Python entry point must be a directory, pyproject.toml, .py, or .pyi file.");
+  const manifest = pythonManifest(entryPoint);
+  if (!directory && !manifest && !/\.pyi?$/.test(entryPoint)) throw new Error("Python entry point must be a directory, pyproject.toml, setup.cfg, .py, or .pyi file.");
   const root = directory ? entryPoint : path.dirname(entryPoint);
   return { entryPoint, root, target: manifest ? root : entryPoint };
 }
@@ -65,7 +66,7 @@ export function analyzePython(options: PythonOptions) {
   let duplication: PythonDuplication | null = null;
   let decomposition: PythonDecomposition | null = null;
   let coverage: PythonCoverage | null = null;
-  for (const [flag, value] of [["coverage-json", options.coverageJson], ["collection-manifest", options.collectionManifest]] as const)
+  for (const [flag, value] of [["advisories-json", options.advisoriesJson], ["coverage-json", options.coverageJson], ["collection-manifest", options.collectionManifest]] as const)
     if (value) args.push(`--${flag}`, path.resolve(value));
   const subject = { root, entryPoint, name: path.basename(root), variant: "source" };
   args.push("--run-id", ids.runId, "--audit-id", ids.auditId);

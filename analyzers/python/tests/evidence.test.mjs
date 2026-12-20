@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.16.0') {
+  if (evidence.tool.version === '0.17.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.16.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.17.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.16.0');
+  assert.equal(evidence.tool.version, '0.17.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.16.0');
+  assert.equal(evidence.tool.version, '0.17.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v1');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v2');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1539,4 +1539,71 @@ test('missing inputs and shadowed calls do not manufacture evidence', t => {
   assert.equal(f.run().evidence.dimensions.dependencyManagement.score, 6);
   const single = f.run([], 0, path.join(f.root, 'app.py')).evidence.dimensions;
   for (const key of ['testing', 'documentation', 'dependencyManagement']) assert.equal(single[key].status, 'skipped');
+});
+
+test('availability follows assessed calls and dependency checks, with independent provenance', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 42\n');
+  f.write('pyproject.toml', '[project]\ndependencies=["example>=1"]\n');
+  let d = f.run().evidence.dimensions;
+  assert.equal(d.security.status, 'skipped');
+  assert.equal(d.dependencyManagement.status, 'skipped');
+  f.write('app.py', 'import requests\ndef other(requests): return requests\ndef load(url):\n    import httpx\n    return httpx.get(url, verify=False), requests.get(url, verify=flag)\n');
+  const { evidence } = f.run();
+  d = evidence.dimensions;
+  assert.equal(d.security.score, 6);
+  assert.equal(d.security.summary.assessed, 1);
+  assert.equal(d.security.summary.unresolved, 1);
+  d.architecture.projectMetrics.modules[0].security[1].status = 'assessed';
+  assert.throws(() => validateEvidence(evidence));
+  f.write('app.py', 'import httpx\ndef load(url, opts): return httpx.get(url, **opts)\n');
+  d = f.run().evidence.dimensions;
+  assert.equal(d.security.status, 'skipped');
+  assert.equal(d.security.summary.unresolved, 1);
+});
+
+test('setup.cfg, conditional extras, lock ambiguity, exact advisory scope and mismatches', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 42\n');
+  f.write('setup.cfg', '[options]\ninstall_requires =\n    foo>=2\n    bar; sys_platform=="win32"\n[options.extras_require]\ndev = project @ http://example.org/pkg\n');
+  const lock = (version, registry = 'https://pypi.org/simple') =>
+    '[[package]]\nname="foo"\nversion="' + version + '"\nsource={registry="' + registry + '"}\n';
+  f.write('uv.lock', 'version=1\n' + lock('2.0'));
+  let d = f.run([], 0, path.join(f.root, 'setup.cfg')).evidence.dimensions;
+  assert.equal(d.dependencyManagement.score, 10);
+  assert.equal(d.dependencyManagement.summary.assessed, 1);
+  assert.equal(d.dependencyManagement.summary.unresolved, 1);
+  assert.equal(d.dependencyManagement.summary.declarations, 3);
+  f.write('uv.lock', 'version=1\n' + lock('2.0') + lock('2.1'));
+  assert.equal(f.run().evidence.dimensions.dependencyManagement.status, 'skipped');
+  f.write('uv.lock', 'version=1\n' + lock('1.9'));
+  assert.equal(f.run().evidence.dimensions.dependencyManagement.score, 4);
+  const snapshot = { schemaVersion: 1, ecosystem: 'PyPI', asOfUtc: '2025-01-01T00:00:00Z',
+    packages: [{ name: 'foo', version: '1.9', ids: ['TEST-001'] }] };
+  f.write('audit.json', JSON.stringify(snapshot));
+  const args = ['--advisories-json', path.join(f.root, 'audit.json')];
+  const result = f.run(args);
+  f.inspect(result.output);
+  d = result.evidence.dimensions;
+  assert.equal(d.dependencyManagement.score, 2);
+  assert.equal(d.dependencyManagement.summary.checkedAdvisories, 1);
+  assert.equal(d.dependencyManagement.findings.length, 2);
+  d.architecture.projectMetrics.dependencies.requirements[0].advisories = [];
+  assert.throws(() => validateEvidence(result.evidence));
+  f.write('uv.lock', 'version=1\n' + lock('1.9', 'https://example.org/private'));
+  assert.equal(f.run(args).evidence.dimensions.dependencyManagement.score, 4);
+  f.write('uv.lock', 'version=1\n' + lock('2.0'));
+  assert.equal(f.run(args).evidence.dimensions.dependencyManagement.summary.checkedAdvisories, 0);
+  f.write('audit.json', '{}');
+  assert.equal(f.run(args, 2).evidence.analysis.status, 'incomplete');
+});
+
+test('group includes and optional dependencies do not give runtime credit or penalties', t => {
+  const f = fixture(t);
+  f.write('work.py', 'def work(): return 1\n');
+  f.write('pyproject.toml', '[project]\ndependencies=[]\n[project.optional-dependencies]\ncli=["a @ http://example.org/archive"]\n[dependency-groups]\nbase=["b"]\ntest=[{include-group="base"}]\n');
+  const d = f.run().evidence.dimensions;
+  assert.equal(d.dependencyManagement.status, 'skipped');
+  assert.equal(d.dependencyManagement.summary.declarations, 2);
+  assert.deepEqual(d.architecture.projectMetrics.dependencies.includes, [{ group: 'test', includes: 'base' }]);
 });

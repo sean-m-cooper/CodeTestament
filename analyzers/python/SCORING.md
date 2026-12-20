@@ -1,6 +1,6 @@
-# Python scoring, adapter 0.16.0
+# Python scoring, adapter 0.17.0
 
-The `python-scoped-nine-v1` ruleset supports nine partial dimensions.
+The `python-scoped-nine-v2` ruleset supports nine partial dimensions.
 Only scored dimensions enter the mean. Always show the actual count and any missing inputs.
 This is an initial policy, without calibration across languages.
 
@@ -17,9 +17,9 @@ runs omit project documentation, test discovery and dependency grades.
 | Async/Blocking Usage | Preserve the [async policy](ASYNC_SCORING.md), including unavailable when no production async bodies exist. |
 | Architecture | Count distinct static import targets per production module, excluding standard-library spellings, package initializers, future imports, explicit same-name reexports and conventional TYPE_CHECKING blocks. Over 10 is a hotspot. Score 10 − min(6, 12 × hotspot fraction) − min(4, 2 × max(0, peak / 10 − 1)). This measures syntax, not resolved dependencies or responsibility boundaries. |
 | Testing | Across recognized pytest and unittest cases, average 8 points for an active body plus 2 for a direct assertion, self.assert… call or pytest.raises/warns. Unconditional skips and placeholders receive zero. No tests in an unfiltered project gives zero. Incomplete test discovery is unavailable. No test execution or coverage claim. |
-| Security | Review known top-level import bindings for subprocess calls with shell=True and nonliteral command, requests/httpx with verify=False and yaml.unsafe_load. Zero/one/multiple sites score 10/6/4. No data flow, exploitability or comprehensive security claim. |
+| Security | Count assessed production calls in the lexical catalogue below. Zero, one or multiple flagged calls score 10, 6 or 4 when at least one call is assessable. Absent or wholly unresolved populations are unavailable. |
 | Documentation | A root README with at least 40 alphanumeric characters earns 4, with 3 each for usage/install/examples and testing/contribution terms. Missing README earns zero. Unreadable input is unavailable. |
-| Dependency Management | Direct source integrity in an explicit static pyproject.toml project.dependencies array. Plain HTTP direct references cap at 2, mutable direct references at 6, otherwise 10. Recognize SHA-256 archive hashes or full commit IDs. Registry requirements are neutral regardless of version bounds. Missing, dynamic or unsupported input is unavailable. No resolution, vulnerability, freshness, lock consistency or compatibility claim. |
+| Dependency Management | Only unconditional runtime requirements with an assessable check contribute. Start at 10. Plain HTTP and exact advisory matches cap at 2, an incompatible lock at 4, and a mutable direct reference at 6. Apply the lowest cap once. No applicable check means unavailable. |
 
 Statement and MI ladders interpolate linearly. The weakest fifth (rounded up)
 receives 40% weight and the remainder 60%. A singleton receives full weight.
@@ -27,5 +27,69 @@ Scores round half up to one decimal. Findings explain aggregate inputs and never
 deduct twice. Project measurements are retained under `architecture.projectMetrics`
 and bound to the selection and invocation. The reader checks their consistency
 and replays scoring offline. It cannot authenticate a rewritten artifact.
-Historical 0.15.0 evidence retains its original two possible scores and needs a
-fresh baseline for 0.16.0.
+Historical 0.15.0 and 0.16.0 evidence retains its original policies. Start a fresh baseline for 0.17.0.
+
+## Security applicability
+
+The collector uses lexical import scopes, including aliases and direct local imports.
+Each site carries its API, rule, line, column, status and reason. The summary
+counts a flagged site among assessed sites. Unresolved sites are separate.
+An import spelling cannot establish the package actually loaded at runtime.
+
+- Supported subprocess calls flag a nonliteral command with an explicit shell.
+  `os.system`, `os.popen` and `asyncio.create_subprocess_shell` imply a shell.
+- Selected module-level Requests and HTTPX calls and HTTPX client constructors
+  flag explicit `verify=False`. SSL context constructors distinguish default
+  contexts from `_create_unverified_context`.
+- PyYAML safe and unsafe loaders include the explicit `Loader` argument on
+  `load` and `load_all`. Other loaders and ambiguous bindings remain unresolved.
+
+The catalogue does not follow arbitrary object receivers or runtime data flow.
+An observed option warrants review and cannot establish exploitability.
+
+## Dependency applicability
+
+The pinned [PyPA packaging 25.0 wheel](https://pypi.org/project/packaging/25.0/)
+ships unchanged with its license files. The SHA-256 is
+`29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484`.
+The isolated interpreter reads the wheel directly. No project install or network access is needed.
+
+Scan static `project.dependencies` and, for a project without that metadata table,
+multiline `setup.cfg` declarations under `[options] install_requires`. Keep extras,
+dependency groups, group include edges and build requirements separate. Do not
+expand group includes into runtime dependencies. Retain markers without
+evaluating them against the host. Unsupported or dynamic metadata stays unavailable.
+A bare name, a version constraint alone and an empty list earn no credit.
+
+Recognize full 40-hex Git revisions on Git URLs and SHA-256 fragments on HTTPS
+archives. Do not retain direct URLs. For registry packages, inspect adjacent
+version 1 `uv.lock` files. A unique unconditional registry version can be
+checked against a declared specifier. Missing, conditional, multiply resolved
+and unsupported lock entries do not establish a binding. This is a direct
+constraint check with prereleases allowed, without transitive resolution,
+environment selection or any requirement to ship a lockfile.
+
+### Optional offline advisories
+
+Pass `--advisories-json <path>` to the CLI or `--python-advisories-json <path>`
+to the skill. Supply a trusted, dated JSON snapshot. This synthetic example
+shows one explicit observation and one checked version with no reported IDs.
+
+```json
+{
+  "schemaVersion": 1,
+  "ecosystem": "PyPI",
+  "asOfUtc": "2025-01-01T00:00:00Z",
+  "packages": [
+    { "name": "example", "version": "1.0", "ids": ["TEST-001"] },
+    { "name": "example", "version": "1.1", "ids": [] }
+  ]
+}
+```
+
+Only an exact normalized package and version from a unique public PyPI lock
+record can inherit those IDs. A private registry never inherits observations
+by name. Missing snapshot entries remain unknown. The report preserves the
+input digest and observation time. An invalid supplied snapshot fails analysis.
+Treat snapshot age and source trust as review context. The score does not
+establish current package health, compatibility, freshness or freedom from vulnerabilities.

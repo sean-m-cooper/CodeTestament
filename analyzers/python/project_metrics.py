@@ -7,7 +7,8 @@ import re
 import sys
 import error_handling_continuations as continuations
 import tokenize
-import tomllib
+from dependency_health import dependencies, requirement
+from security_sites import sites
 
 from duplication import digest, read_verified
 from source_facts import linked, MAX_FILE_BYTES, OWNERS
@@ -63,22 +64,6 @@ def import_targets(tree):
     return sorted(target for target in targets if target.partition(".")[0] not in sys.stdlib_module_names)
 
 
-def security_kind(call, bindings):
-    name = resolve(call.func, bindings)
-    flags = {item.arg: item.value.value for item in call.keywords if isinstance(item.value, ast.Constant)}
-    if name in {"subprocess.run", "subprocess.call", "subprocess.Popen", "subprocess.check_call",
-                "subprocess.check_output"} and flags.get("shell") is True:
-        command = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "args"), None)
-        if command and not isinstance(command, ast.Constant):
-            return "dynamicShell"
-    if name and re.fullmatch(r"(?:requests|httpx)\.(?:get|post|put|patch|delete|head|options|request|stream|Client|AsyncClient)", name):
-        if flags.get("verify") is False:
-            return "disabledTlsVerification"
-    if name == "yaml.unsafe_load":
-        return "unsafeYamlLoader"
-    return None
-
-
 def empty_dispositions(source, tree, record, owners, total):
     """Only unexplained fallthrough is actionable. Ambiguous control flow stays visible."""
     if not any(isinstance(node, ast.ExceptHandler) for node in ast.walk(tree)):
@@ -95,11 +80,8 @@ def empty_dispositions(source, tree, record, owners, total):
 def production_row(root, record, owners, total):
     source = read_verified(root, record)
     tree = ast.parse(source)
-    bindings = import_bindings(tree)
-    security, volumes = [], []
+    security, volumes = sites(tree), []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and (kind := security_kind(node, bindings)):
-            security.append({"kind": kind, "line": node.lineno, "column": node.col_offset})
         if isinstance(node, OWNERS):
             key = digest(f"{record['file']}|{node.lineno}|{node.col_offset}|{type(node).__name__}")
             if key in owners:
@@ -192,53 +174,12 @@ def documentation(root):
     return {"status": "missing"}
 
 
-def requirement(text):
-    """Classify the transport and constraints without retaining URLs, credentials or markers."""
-    match = re.fullmatch(r"\s*([a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?)(?:\[[\w., -]+\])?\s*(.*?)\s*", text)
-    if not match:
-        raise ValueError("Unsupported dependency")
-    name, spec = match.groups()
-    if spec.startswith("@"):
-        url = spec[1:].strip().split(";", 1)[0].strip()
-        if not re.fullmatch(r"(?:git\+)?(?:https?|ssh)://[^/\s]+/[^\s]+", url, re.I):
-            raise ValueError("Unsupported reference")
-        if re.match(r"^(?:git\+)?http://", url, re.I):
-            kind = "insecure-url"
-        elif re.search(r"(?:@[a-f0-9]{40}(?:#|$)|[#&]sha256=[a-f0-9]{64}(?:&|$))", url, re.I):
-            kind = "immutable-url"
-        else:
-            kind = "mutable-url"
-    else:
-        spec = spec.split(";", 1)[0].strip()
-        if spec.startswith("(") and spec.endswith(")"):
-            spec = spec[1:-1].strip()
-        if spec and not re.fullmatch(r"(?:===|==|!=|~=|[<>]=?)\s*[a-zA-Z0-9*][\w.*+!-]*(?:\s*,\s*(?:===|==|!=|~=|[<>]=?)\s*[a-zA-Z0-9*][\w.*+!-]*)*,?", spec):
-            raise ValueError("Unsupported constraint")
-        kind = "constrained" if spec else "unconstrained"
-    return {"name": re.sub(r"[-_.]+", "-", name).lower(), "kind": kind}
-
-
-def dependencies(root):
-    file = "pyproject.toml"
-    if not (root / file).exists() and not linked(root / file):
-        return {"status": "missing"}
-    try:
-        text = checked(root, file).read_text(encoding="utf-8-sig")
-        project = tomllib.loads(text).get("project")
-        if not isinstance(project, dict) or "dependencies" in project.get("dynamic", []):
-            return {"status": "unavailable"}
-        items = project.get("dependencies")
-        if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
-            return {"status": "unavailable"}
-        return {"status": "measured", "sha256": digest(text), "requirements": [requirement(item) for item in items]}
-    except (OSError, ValueError, TypeError, RecursionError):
-        return {"status": "unavailable"}
-
-
-def collect(target, facts, run_id, audit_id):
+def collect(target, facts, run_id, audit_id, advisory_file=None):
     root = Path(target).resolve()
     single = root.is_file()
     if single:
+        if advisory_file:
+            raise ValueError("Advisory snapshots require project scope")
         root = root.parent
     owners = defaultdict(dict)
     for fn in facts["functions"]:
@@ -250,8 +191,8 @@ def collect(target, facts, run_id, audit_id):
             modules.append(production_row(root, record, owners[record["file"]], total))
         elif record["category"] == "test" and record["reason"] in {"test-path-convention", "explicit-test-path"}:
             tests.append(test_row(root, record))
-    return {"status": "complete", "version": 1, "runId": run_id, "auditId": audit_id,
+    return {"status": "complete", "version": 2, "runId": run_id, "auditId": audit_id,
             "selectionFingerprint": facts["selection"]["configurationFingerprint"],
             "modules": modules, "tests": tests,
             "documentation": {"status": "single-file"} if single else documentation(root),
-            "dependencies": {"status": "single-file"} if single else dependencies(root)}
+            "dependencies": {"status": "single-file"} if single else dependencies(root, advisory_file)}

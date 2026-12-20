@@ -1,6 +1,6 @@
 # CodeTestament Python Analyzer
 
-The development package `codetestament@0.9.0` bundles Python adapter **0.16.0**.
+The development package `codetestament@0.9.1` bundles Python adapter **0.17.0**.
 It supports [nine scoped dimensions](SCORING.md) with Python 3.12 and Node.js 20+.
 The published 0.8.0 distribution retains adapter 0.15.0 and its two possible scores.
 
@@ -21,14 +21,14 @@ Test discovery respects path filters. The `--include-tests` flag additionally in
 in review evidence. They remain outside production populations. Use an unfiltered directory
 or manifest for project-wide results.
 
-For repository development, invoke `node analyzers/javascript-typescript/dist/python-cli.js` after `npm run build --prefix analyzers/javascript-typescript`. Entry points can be directories, `pyproject.toml`, `.py`, or `.pyi` files. A manifest selects its directory without executing or interpreting build configuration. Paths in findings are relative to the selected directory, or a selected file's parent. Windows uses `py -3.12`; other platforms use `python3`. Pass `--python` with an absolute Python 3.12 executable path to override. The interpreter runs isolated from project startup hooks and imports only the packaged analyzer and standard library. Target code is never imported or executed.
+For repository development, invoke `node analyzers/javascript-typescript/dist/python-cli.js` after `npm run build --prefix analyzers/javascript-typescript`. Entry points can be directories, `pyproject.toml`, `setup.cfg`, `.py`, or `.pyi` files. A manifest selects its directory without executing or interpreting build configuration. Paths in findings are relative to the selected directory, or a selected file's parent. Windows uses `py -3.12`; other platforms use `python3`. Pass `--python` with an absolute Python 3.12 executable path to override. The interpreter runs isolated from project startup hooks and imports only the packaged analyzer, its bundled PyPA parser and the standard library. Target code is never imported or executed.
 
 `--scorecard-output` is required and must name a new `.json` file. Existing files are never overwritten. `--run-id` and `--audit-id` accept caller-supplied UUIDs; otherwise fresh IDs are generated. A complete selection exits 0 even when empty; parser/runtime/read/review failures exit 2 with incomplete evidence where the entry point and output are valid. Invalid CLI paths/options can fail before evidence is written. No previous output is reused.
 
 The reader validates source facts, measurements and all scored decisions against evidence v3.
 It recomputes dimension scores and rejects stale IDs and inconsistent populations.
 Compare runs only with matching versions, selection, ruleset and availability.
-A baseline from 0.15.0 needs a fresh run. Historical imports keep their original scope.
+A baseline from 0.16.0 or earlier needs a fresh run. Historical imports keep their original scope.
 
 The complexity component remains in `codeQuality.methodComplexity.population`. Statement
 contributions are in `codeQuality.decompositionPopulation`. The handler score uses
@@ -38,7 +38,7 @@ the empty-handler subset in `architecture.projectMetrics.modules[].emptyHandlers
 Use `scoringDecision.inputs` for counts and inspect the findings before recommending a change.
 
 The skill uses its published registry pin by default. To use this candidate, pass
-`--npm-tool codetestament@0.9.0 --npm-package <local-archive.tgz>` to the helper.
+`--npm-tool codetestament@0.9.1 --npm-package <local-archive.tgz>` to the helper.
 The Python source-facts producer remains `0.4.0-experimental`.
 
 ## Optional coverage review and explicit collection
@@ -55,7 +55,7 @@ The packaged [exception-context reviewer](ERROR_HANDLING_CONTEXT.md) adds surrou
 
 The packaged [raise/chaining reviewer](ERROR_HANDLING_TRANSFERS.md) records owned raise expressions and causes, including explicit `from None`, and adds conservative one-statement patterns. It preserves existing context and scores. The adapter embeds it at `dimensions.errorHandling.transferReview`; the skill reports raise/cause syntax and conservative patterns without grading them. Handler transfer shapes receive no independent grade.
 
-The packaged [decomposition reviewer](DECOMPOSITION.md) measures owned statements and block nesting separately. Its first corpus study covers Requests, Starlette, HTTPie, and Django. It is embedded at `dimensions.codeQuality.decomposition` and feeds the statement component in 0.16.0. Nesting stays informational.
+The packaged [decomposition reviewer](DECOMPOSITION.md) measures owned statements and block nesting separately. Its first corpus study covers Requests, Starlette, HTTPie, and Django. It is embedded at `dimensions.codeQuality.decomposition` and feeds the statement component in 0.17.0. Nesting stays informational.
 
 From the repository root (Python 3.12 required):
 
@@ -94,7 +94,7 @@ Syntax parsing is not semantic validation or compilation. The raw facts contain 
 
 ## Population policy: `python/source-selection-v1`
 
-Python emits **source-facts v2** with a machine-readable selection inventory and per-function population. JS/TS continues to emit v1 facts internally; its scoring is unchanged. The source-facts producer remains `0.4.0-experimental`; the development scoring wrapper is `0.16.0`.
+Python emits **source-facts v2** with a machine-readable selection inventory and per-function population. JS/TS continues to emit v1 facts internally; its scoring is unchanged. The source-facts producer remains `0.4.0-experimental`; the development scoring wrapper is `0.17.0`.
 
 The scored population comprises selected production **candidates**, not a verified installed-package or reachable-code population. The following rules make that selection inspectable:
 
