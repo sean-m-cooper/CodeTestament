@@ -179,5 +179,5 @@ describe("owned function measurements", () => {
       const d = result.evidence.dimensions[dimension];
       expect(contributions(dimension === "codeQuality" ? (d.componentDetails as any).methodComplexity : d)).toHaveLength(result.metrics.length);
     }
-  }, 15_000); // Whole-repository integration check; not a five-second performance budget.
+  }, 60_000); // This integration check analyzes the entire growing package.
 });

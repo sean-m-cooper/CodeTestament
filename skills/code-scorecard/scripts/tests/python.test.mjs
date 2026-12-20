@@ -18,7 +18,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
   const cache = path.join(temporary, 'cache');
   const write = (file, text) => { const full = path.join(root, file); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); };
   const invoke = (...args) => {
-    const result = spawnSync(process.execPath, [runner, '--repo', root, '--cache', cache, '--npm-package', npmPackage, '--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? compatibility.defaults.npm, ...args],
+    const result = spawnSync(process.execPath, [runner, '--repo', root, '--cache', cache, '--npm-package', npmPackage, '--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.0', ...args],
       { encoding: 'utf8', windowsHide: true, timeout: 180_000 });
     assert.ifError(result.error);
     return { code: result.status, value: result.stdout.trim() ? JSON.parse(result.stdout) : null, error: result.stderr };
@@ -45,7 +45,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(d.asyncScoring.summary.ownersWithUnresolvedPaths,1);
     assert.equal(d.helperReview.runId,run.runId); assert.equal(d.asyncScoring.auditId,run.auditId);
     assert.equal(evidence.dimensions.errorHandling.status,'skipped'); assert.equal(evidence.dimensions.errorHandling.score,undefined);
-    assert.equal(Object.values(evidence.dimensions).filter(d=>d.status==='scored').length,2);
+    assert.equal(Object.values(evidence.dimensions).filter(d=>d.status==='scored').length,7);
     for (const mutate of [d=>{d.asyncScoring.summary.score=10;},d=>{d.helperReview.runId='11111111-1111-4111-8111-111111111111';},d=>{delete d.asyncScoring;}]) {
       const changed=structuredClone(evidence); mutate(changed.dimensions.performanceAsync); write('forged-score.json',JSON.stringify(changed));
       assert.equal(invoke('--ecosystem','python','--existing','forged-score.json').code,2);
@@ -101,20 +101,20 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     }
     fs.unlinkSync(path.join(root, 'app/src/async_context.py'));
   });
-  await t.test('manifest routing emits one scored dimension without a CSV artifact', () => {
+  await t.test('manifest routing emits scoped scores without a CSV artifact', () => {
     initial = success('--ecosystem', 'python');
     const inspection = readJson(initial.artifacts.inspection);
     assert.equal(initial.status, 'complete'); assert.equal(initial.fresh, true);
     assert.equal(initial.artifacts.metrics, undefined); assert.equal(inspection.usable, true);
     assert.equal(inspection.evidence.analysis.runId, initial.runId); assert.equal(inspection.evidence.analysis.auditId, initial.auditId);
     assert.equal(inspection.evidence.population.members, 1); assert.equal(inspection.evidence.subject.root, path.join(root, 'app'));
-    assert.equal(initial.version, '0.15.0');
-    assert.equal(inspection.evidence.tool.version, '0.15.0');
+    assert.equal(initial.version, '0.16.0');
+    assert.equal(inspection.evidence.tool.version, '0.16.0');
     const facts = inspection.evidence.dimensions.codeQuality.sourceFacts;
     assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
     assert.equal(facts.functions[0].complexity.value, 2);
     assert.equal(inspection.evidence.dimensions.codeQuality.status, 'scored');
-    assert.ok(Object.entries(inspection.evidence.dimensions).every(([key, d]) => key === 'codeQuality' || d.status === 'skipped' && !('score' in d)));
+    assert.equal(Object.values(inspection.evidence.dimensions).filter(d => d.status === 'scored').length, 6);
   });
   await t.test('explicit directory and source scopes work without manifests and preserve selection flags', () => {
     const run = success('--ecosystem', 'python', '--entry-point', 'app', '--python-include-tests');
@@ -124,7 +124,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     const selected = success('--ecosystem', 'python', '--entry-point', 'app', '--python-include', 'src/**', '--python-exclude', '**/unused.py');
     assert.deepEqual(readJson(selected.artifacts.evidence).dimensions.codeQuality.sourceFacts.selection.options.include, ['src/**']);
   });
-  await t.test('exception context stays unscored and stale or altered imports fail validation', () => {
+  await t.test('exception context informs the empty-handler score and stale or altered imports fail validation', () => {
     write('app/src/context.py', 'try: import optional\nexcept ImportError: pass\n' +
       'def fallback():\n    try: call()\n    except Missing: return None\n' +
       'with resource():\n    try: call()\n    except Missing: raise\n');
@@ -133,8 +133,8 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(report.runId, run.runId); assert.equal(report.auditId, run.auditId);
     assert.deepEqual(report.handlerReview, d.review);
     assert.equal(report.summary.handlers, 3); assert.equal(report.summary.recognizedShapes, 2); assert.equal(report.summary.unresolved, 1);
-    assert.equal(d.status, 'skipped'); assert.equal(d.score, undefined); assert.deepEqual(d.findings, []);
-    assert.ok(Object.entries(evidence.dimensions).every(([key, value]) => key === 'codeQuality' || value.score === undefined));
+    assert.equal(d.status, 'scored'); assert.equal(d.score, 10); assert.deepEqual(d.findings, []);
+    assert.equal(d.scoringDecision.inputs.affected, 0);
     assert.equal(success('--ecosystem', 'python', '--existing', run.artifacts.evidence).fresh, false);
     for (const mutate of [r => { r.runId = initial.runId; }, r => { r.summary.unresolved++; },
       r => { r.contexts[0].sourceSha256 = '0'.repeat(64); }, r => { r.contexts = []; }]) {
@@ -165,7 +165,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(report.summary.handlers, 3); assert.equal(report.summary.raiseStatements, 3);
     assert.equal(report.summary.newlyRecognizedShapes, 2); assert.equal(report.summary.unresolved, 1);
     assert.equal(report.summary.byCauseSyntax.none, 1); assert.equal(report.summary.handlerNameRaiseSyntax, 1);
-    assert.equal(d.status, 'skipped'); assert.equal(d.score, undefined); assert.deepEqual(d.findings, []);
+    assert.equal(d.status, 'scored'); assert.equal(d.score, 10); assert.deepEqual(d.findings, []);
     assert.equal(success('--ecosystem', 'python', '--existing', run.artifacts.evidence).fresh, false);
     for (const mutate of [r => { r.runId = initial.runId; }, r => { r.summary.raiseStatements++; },
       r => { r.handlers[0].raises[0].cause.matchesHandlerNameSyntax = false; }, r => { r.handlers = []; }]) {
@@ -186,7 +186,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(report.summary.handlers, 3); assert.equal(report.summary.callExpressions, 4);
     assert.equal(report.summary.returnStatements, 2); assert.equal(report.summary.newlyRecognizedShapes, 2);
     assert.equal(report.summary.inputUnresolvedInventory.handlers, 3); assert.equal(report.summary.unresolved, 1);
-    assert.equal(d.status, 'skipped'); assert.equal(d.score, undefined); assert.deepEqual(d.findings, []);
+    assert.equal(d.status, 'scored'); assert.equal(d.score, 10); assert.deepEqual(d.findings, []);
     assert.equal(success('--ecosystem', 'python', '--existing', run.artifacts.evidence).fresh, false);
     for (const mutate of [r => { r.runId = initial.runId; }, r => { r.summary.inputUnresolvedInventory.multiStatement++; },
       r => { r.handlers[0].calls[0].endColumn++; }, r => { r.handlers = []; }, r => { r.score = 10; }]) {
@@ -211,7 +211,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(report.summary.asyncBodyCallCategories['offload-wrapped-invocation'], 1);
     assert.equal(d.status, 'scored'); assert.equal(d.score, d.asyncScoring.summary.score);
     assert.equal(evidence.dimensions.errorHandling.score, undefined);
-    assert.equal(Object.values(evidence.dimensions).filter(dimension => dimension.status === 'scored').length, 2);
+    assert.equal(Object.values(evidence.dimensions).filter(dimension => dimension.status === 'scored').length, 7);
     assert.equal(success('--ecosystem', 'python', '--existing', run.artifacts.evidence).fresh, false);
     for (const mutate of [r => { r.runId = initial.runId; }, r => { r.summary.asyncFunctions++; },
       r => { r.functions.find(f => f.measurement).measurement.calls[0].endColumn++; }, r => { r.functions = []; }, r => { r.score = 10; }]) {
@@ -237,13 +237,14 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(cq.findings[0].observations.scoringDisposition, 'unscored');
     assert.equal(cq.findings[0].observations.occurrences.length, 3);
     assert.equal(evidence.dimensions.codeQuality.status, 'scored');
-    assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || d.status === 'skipped' && !('score' in d)));
+    assert.equal(evidence.dimensions.maintainability.status, 'scored');
+    assert.equal(evidence.dimensions.performanceAsync.status, 'skipped');
     const stale = structuredClone(evidence); stale.dimensions.codeQuality.duplication.runId = initial.runId;
     const staleFile = path.join(temporary, 'stale-duplication.json'); fs.writeFileSync(staleFile, JSON.stringify(stale));
     assert.equal(invoke('--ecosystem', 'python', '--existing', staleFile).code, 2);
     fs.unlinkSync(path.join(root, 'app/src/duplicates.py'));
   });
-  await t.test('decomposition stays unscored with separate size/nesting and rejects stale or altered imports', () => {
+  await t.test('decomposition scores size separately from nesting and rejects stale or altered imports', () => {
     write('app/src/bodies.py', 'def large(x):\n' + '    x += 1\n'.repeat(35) + '    return x\n' +
       'def nested(x):\n    if x:\n        for y in x:\n            if y:\n                return y\n    return None\ncallback = lambda x: x\n');
     const run = success('--ecosystem', 'python'), evidence = readJson(run.artifacts.evidence);
@@ -255,7 +256,8 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(report.summary.populations.production.maxBlockNesting.max, 3);
     assert.deepEqual(cq.findings, []);
     assert.equal(evidence.dimensions.codeQuality.status, 'scored');
-    assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || d.status === 'skipped' && !('score' in d)));
+    assert.equal(evidence.dimensions.maintainability.status, 'scored');
+    assert.equal(evidence.dimensions.performanceAsync.status, 'skipped');
     for (const mutate of [r => { r.runId = initial.runId; }, r => { r.summary.populations.production.ownedStatements.p50++; }]) {
       const stale = structuredClone(evidence); mutate(stale.dimensions.codeQuality.decomposition);
       const location = path.join(temporary, 'invalid-decomposition.json'); fs.writeFileSync(location, JSON.stringify(stale));
@@ -264,7 +266,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     fs.unlinkSync(path.join(root, 'app/src/bodies.py'));
   });
   await t.test('stale producer output is rejected even after a zero exit', async () => {
-    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? compatibility.defaults.npm }, compatibility);
+    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.0' }, compatibility);
     const before = fs.readFileSync(tooling.python);
     try {
       fs.writeFileSync(tooling.python, `import fs from 'node:fs'; fs.copyFileSync(${JSON.stringify(initial.artifacts.evidence)}, process.argv[process.argv.indexOf('--scorecard-output') + 1]);`);
@@ -281,7 +283,8 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(report.coverageInput.freshness, 'unverified'); assert.equal(report.summary.conditionalEstimates, 1);
     assert.equal(report.runId, run.runId); assert.equal(report.auditId, run.auditId);
     assert.equal(evidence.dimensions.codeQuality.status, 'scored');
-    assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || d.status === 'skipped' && !('score' in d)));
+    assert.equal(evidence.dimensions.maintainability.status, 'scored');
+    assert.equal(evidence.dimensions.performanceAsync.status, 'skipped');
     const stale = structuredClone(evidence); stale.dimensions.codeQuality.coverageReview.auditId = initial.auditId;
     write('stale-coverage.json', JSON.stringify(stale));
     assert.equal(invoke('--ecosystem', 'python', '--existing', 'stale-coverage.json').code, 2);
@@ -294,7 +297,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.deepEqual(failure.evidence.dimensions.codeQuality.findings, []);
   });
   await t.test('explicit packaged collection survives helper validation and source drift is rejected', async () => {
-    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? compatibility.defaults.npm }, compatibility);
+    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.0' }, compatibility);
     write('app/exercise.py', 'from src.work import work\nassert work(1) == 1\n');
     const python = process.env.CODEMETRICS_COVERAGE_PYTHON ?? spawnSync(process.platform === 'win32' ? 'py' : 'python3',
       [...(process.platform === 'win32' ? ['-3.12'] : []), '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
@@ -321,17 +324,17 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     const result = invoke('--ecosystem', 'python', '--baseline', initial.artifacts.evidence, '--max-score-drop', '0');
     assert.equal(result.code, 0, result.error);
     assert.equal(compatibility.analyzers.python.requiresLocalPackage, false);
-    assert.equal(result.value.results[0].source, process.env.SCORECARD_TEST_NPM_TOOL ? 'explicit-selection' : 'compatibility-manifest-local-package');
+    assert.equal(result.value.results[0].source, 'explicit-selection');
   });
-  await t.test('handler evidence remains unscored and stale or altered observations are rejected', () => {
+  await t.test('handler evidence honors documented choices and stale or altered observations are rejected', () => {
     write('app/src/handlers.py', 'try: import optional\nexcept ImportError: pass\nclass Client:\n    try: load()\n    except Missing:\n        # Default configuration applies.\n        pass\n    def work(self):\n        try: run()\n        except Missing: return None\n');
     const run = success('--ecosystem', 'python');
     const evidence = readJson(run.artifacts.evidence), report = evidence.dimensions.errorHandling.review;
     assert.equal(report.summary.handlers, 3);
     assert.equal(report.runId, run.runId); assert.equal(report.auditId, run.auditId);
     assert.deepEqual(report.summary.byOwnerKind, { 'class-body': 1, function: 1, module: 1 });
-    assert.equal(evidence.dimensions.errorHandling.status, 'skipped');
-    assert.equal(evidence.dimensions.errorHandling.score, undefined);
+    assert.equal(evidence.dimensions.errorHandling.status, 'scored');
+    assert.equal(evidence.dimensions.errorHandling.score, 10);
     assert.deepEqual(evidence.dimensions.errorHandling.findings, []);
     for (const mutate of [
       r => { r.runId = '11111111-1111-4111-8111-111111111111'; },
@@ -355,16 +358,35 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(regressed.value.results[0].status, 'gate-failed');
     const comparison = readJson(regressed.value.results[0].artifacts.comparison);
     assert.equal(comparison.compatible, true);
-    assert.equal(comparison.dimensions.codeQuality.delta, -6);
+    assert.equal(comparison.dimensions.codeQuality.delta, -4.9);
     const included = success('--ecosystem', 'python', '--python-include-tests');
     const cq = readJson(included.artifacts.evidence).dimensions.codeQuality;
-    assert.equal(cq.score, 4); assert.equal(cq.methodComplexity.eligibleFunctions, 1);
+    assert.equal(cq.methodComplexity.population.score, 4); assert.equal(cq.score, 5.1); assert.equal(cq.methodComplexity.eligibleFunctions, 1);
     assert.equal(cq.methodComplexity.excludedPopulations.test, 1);
     write('app/src/work.py', source);
   });
+  await t.test('all nine scores survive installed analysis, inspection, import and tamper detection', () => {
+    write('app/pyproject.toml', '[project]\nname="demo"\ndependencies=["requests>=2"]\n');
+    write('app/src/task.py', 'async def task():\n    try: await run()\n    except Exception: pass\n');
+    write('app/README.md', '# Installation\nUsage and testing examples for this small Python project.\n');
+    const run = success('--ecosystem', 'python');
+    const inspection = readJson(run.artifacts.inspection);
+    const { dimensions } = inspection.evidence;
+    assert.equal(inspection.usable, true);
+    assert.equal(Object.values(dimensions).filter(d => d.status === 'scored').length, 9);
+    assert.equal(dimensions.errorHandling.score, 0);
+    assert.equal(dimensions.testing.score, 0);
+    assert.equal(dimensions.documentation.score, 10);
+    assert.equal(dimensions.architecture.projectMetrics.runId, run.runId);
+    assert.equal(success('--ecosystem', 'python', '--existing', run.artifacts.evidence).fresh, false);
+    const altered = readJson(run.artifacts.evidence);
+    altered.dimensions.architecture.projectMetrics.modules.pop();
+    write('detached.json', JSON.stringify(altered));
+    assert.equal(invoke('--ecosystem', 'python', '--existing', 'detached.json').code, 2);
+  });
   await t.test('polyglot audit preserves separate runs and a shared audit identity', () => {
     write('ui/package.json', '{"name":"fixture"}'); write('ui/app.js', 'export function app(){return 1;}');
-    const result = invoke('--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? compatibility.defaults.npm); assert.equal(result.code, 0, result.error);
+    const result = invoke('--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.0'); assert.equal(result.code, 0, result.error);
     assert.deepEqual(result.value.results.map(item => item.ecosystem).sort(), ['javascript-typescript', 'python']);
     assert.equal(new Set(result.value.results.map(item => item.runId)).size, 2);
     assert.ok(result.value.results.every(item => item.auditId === result.value.auditId));

@@ -37,14 +37,14 @@ it("reads legacy identities without aliasing cross-brand baselines or weakening 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-it("accepts the current Python profile under either exact brand and rejects invented combinations", () => {
+it("accepts the scoped Python profile only under CodeTestament", () => {
   const evidence = pythonEvidence(null, { name: "migration", root: "/migration", entryPoint: ".", variant: "source" },
     { runId: randomUUID(), auditId: randomUUID() }, "Source unavailable");
   expect(evidence.tool.name).toBe("CodeTestament.Python");
   validateEvidence(evidence);
   const legacy = structuredClone(evidence);
   legacy.tool.name = "CodeMetrics.AI.Python";
-  validateEvidence(legacy);
+  expect(() => validateEvidence(legacy)).toThrow("identity/profile");
   for (const name of ["CodeTestament.Python.Fake", "CodeMetrics.AI.Python.Fake", "CodeTestament.JavaScript"]) {
     const bad = structuredClone(evidence); bad.tool.name = name;
     expect(() => validateEvidence(bad)).toThrow("identity/profile");

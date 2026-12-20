@@ -1,5 +1,7 @@
 # Python behavior evidence before scoring
 
+The original review contracts below predate 0.16.0. The [nine-dimension adapter](SCORING.md) now uses the bounded empty-handler dispositions and continuations. The standalone reviews still emit no scores.
+
 Two review producers extend the Python analyzer: handler disposition paths and bounded local async helper paths. These raw reports remain unscored. Python adapter 0.15.0 packages the helper report and the separate [Async/Blocking Usage scoring policy](ASYNC_SCORING.md). Handler dispositions and continuations remain repository-only extensions; Error Handling remains unscored. Their review contracts are unchanged.
 
 The later [async scoring policy](ASYNC_SCORING.md) consumes and verifies

@@ -1,0 +1,189 @@
+import { aggregatePopulation } from "#source-facts/population.mjs";
+import type { SourceFacts } from "#source-facts/contract.mjs";
+import { fraction, roundScore } from "./score-arithmetic.js";
+import { hash, scored, type Dimension, type Evidence, type Finding } from "./evidence.js";
+import { firstMatch } from "./scoring-decision.js";
+import type { PythonProject } from "./python-project.js";
+import type { PythonDecomposition } from "./python-decomposition.js";
+import type { PythonErrorContext } from "./python-error-context.js";
+
+type Dimensions = Evidence["dimensions"];
+const ratio = (points: number, count: number) => roundScore(fraction(BigInt(points), BigInt(count)));
+const policy = (key: string) => "python/" + key + "/v1";
+
+function skip(key: string, reason: string): Dimension {
+  return { status: "skipped", basis: reason, findings: [],
+    scope: { id: policy(key), coverage: "partial", includes: [], excludes: ["insufficient-evidence"] } };
+}
+
+function grade(key: string, score: number, basis: string, inputs: Record<string, unknown>, findings: Finding[],
+  includes: string[], excludes: string[], eligible: (f: Finding) => boolean = () => true): Dimension {
+  const decision = firstMatch(policy(key), inputs, [{ id: "population", condition: basis, score, matched: true,
+    categories: [...new Set(findings.filter(eligible).map(f => f.category))] }]);
+  return { ...scored(decision, basis, findings, inputs, eligible),
+    scope: { id: decision.policy, coverage: "partial", includes, excludes } };
+}
+
+function finding(category: string, file: string, line: number | undefined, message: string,
+  observations: Record<string, unknown>, identity = ""): Finding {
+  return { category, file, ...(line ? { line } : {}), message, observations,
+    ruleId: policy(category), fingerprint: hash([category, file, line, identity].join("|")),
+    severity: "warning", confidence: "medium" };
+}
+
+function structure(d: Dimensions, project: PythonProject, bodies: PythonDecomposition) {
+  const owners = bodies.functions.filter(f => f.population === "production" && f.measurement);
+  const weak = Math.ceil(owners.length / 5);
+  if (!weak) {
+    d.maintainability = skip("maintainability", "No production statement bodies for syntax MI.");
+    return;
+  }
+  const size = aggregatePopulation(owners.map(f => ({ id: f.id, value: f.measurement!.ownedStatements })),
+    [[10, 10], [20, 8], [40, 6], [80, 4], [160, 0]], true, weak)!;
+  const complexity = d.codeQuality.score!;
+  const findings = owners.filter(f => f.measurement!.ownedStatements > 40).map(f =>
+    finding("largePythonBody", f.file, f.line, "Review the responsibilities of this implementation.",
+      { functionId: f.id, member: f.member, statements: f.measurement!.ownedStatements }, f.id));
+  d.codeQuality = { ...d.codeQuality, ...grade("complexity-decomposition", ratio(Math.round(10 * (complexity + size.score)), 20),
+    "Mean of Method Complexity and owned-statement Decomposition. Lambdas contribute only to complexity.",
+    { methodComplexity: complexity, decomposition: size.score, statementBodies: owners.length },
+    [...d.codeQuality.findings, ...findings], ["production-function-complexity", "owned-statements"],
+    ["nested-definition-double-counting", "duplication-scoring", "coverage-scoring"],
+    f => f.category === "largePythonBody" || f.category === "methodComplexityReview" && f.observations.population === "production"),
+    displayName: "Complexity & Decomposition", decompositionPopulation: size };
+  const volumes = new Map(project.modules.flatMap(m => m.volumes).map(row => [row.id, row]));
+  const measurements = owners.map(f => {
+    const row = volumes.get(f.id)!;
+    const volume = Math.max(1, row.tokens * Math.log2(Math.max(2, row.unique)));
+    const mi = 171 - 5.2 * Math.log(volume) - .23 * f.complexity - 16.2 * Math.log(Math.max(1, f.measurement!.ownedStatements));
+    return { id: f.id, value: Math.max(0, Math.min(100, mi * 100 / 171)) };
+  });
+  const population = aggregatePopulation(measurements, [[0, 0], [40, 2], [60, 6], [80, 8], [100, 10]], false, weak)!;
+  const low = measurements.flatMap(({ id, value }, i) => value < 40 ? [
+    finding("lowSyntaxMI", owners[i].file, owners[i].line, "Review a low syntax maintainability index.",
+      { functionId: id, member: owners[i].member, value }, id)] : []);
+  d.maintainability = { ...grade("maintainability", population.score,
+    "Syntax MI proxy from owned tokens, statements and CC. Weakest fifth receives 40% weight.",
+    { owners: owners.length, weakCount: weak, below40: low.length }, low,
+    ["owned-syntax-volume", "production-statement-bodies"], ["lambdas", "change-cost-prediction"]), measurements, population };
+}
+
+function handling(context: PythonErrorContext, project: PythonProject): Dimension {
+  const handlers = context.handlerReview.handlers.filter(row => row.population === "production");
+  const empty = handlers.filter(h => h.classification === "undocumented-no-op");
+  const pending = new Map(empty.map(h => [h.id, h]));
+  const patterns = new Map(context.contexts.map(row => [row.handlerId, row.classification.pattern]));
+  const warnings: Finding[] = [];
+  let unresolved = 0;
+  for (const module of project.modules) {
+    for (const row of module.emptyHandlers) {
+      const handler = pending.get(row.id);
+      if (!handler || handler.file !== module.file) throw new Error("Unknown or duplicate Python handler disposition.");
+      pending.delete(row.id);
+      if (patterns.get(row.id) && row.classification !== "explicit-fallback")
+        throw new Error("Python fallback disposition disagrees with its context.");
+      if (row.classification === "unresolved") unresolved++;
+      if (row.classification !== "unexplained-swallowing-candidate") continue;
+      if (row.reasons[0] !== "no-local-action-or-rationale-observed")
+        throw new Error("Python handler candidate requires an unexplained fallthrough.");
+      warnings.push(finding("unexplainedEmptyHandler", handler.file, handler.line,
+        "No local action, rationale or supported fallback was found. Review whether suppression is intentional.",
+        { handlerId: handler.id, member: handler.owner.member }, handler.id));
+    }
+  }
+  if (pending.size) throw new Error("Missing Python handler dispositions.");
+  const eligible = handlers.length - unresolved;
+  if (!eligible) return skip("errorHandling", handlers.length ? "All empty handlers have unresolved context." : "No production exception handlers.");
+  const affected = warnings.length;
+  return grade("errorHandling", Math.min(affected ? 9 : 10, ratio(10 * (eligible - affected), eligible)),
+    "Unexplained empty suites among eligible production handlers. Documented choices and explicit fallbacks are exempt.",
+    { handlers: handlers.length, eligible, unresolved, affected, exemptPatterns: empty.length - affected - unresolved,
+      documentedEmpty: handlers.filter(h => h.classification === "documented-no-op").length },
+    warnings, ["owned-handler-suites", "local-documentation", "guarded-imports", "bounded-continuations"],
+    ["unresolved-empty-suites", "semantic-recovery", "exception-type-resolution", "context-manager-suppression"]);
+}
+
+function architecture(project: PythonProject): Dimension {
+  const modules = project.modules.filter(m => !/(^|\/)__init__\.py$/.test(m.file));
+  if (!modules.length) return skip("architecture", "No production modules outside package initializers.");
+  const hotspots = modules.filter(m => m.imports.length > 10);
+  const worst = Math.max(...modules.map(m => m.imports.length));
+  const penalty = Math.min(6, 12 * hotspots.length / modules.length) + Math.min(4, 2 * Math.max(0, worst / 10 - 1));
+  return grade("architecture", ratio(Math.round((10 - penalty) * 1e6), 1e6),
+    "Import fan-out by production module. Hotspot prevalence and peak severity are review signals.",
+    { eligibleModules: modules.length, hotspots: hotspots.length, worst, threshold: 10 },
+    hotspots.map(m => finding("importFanOut", m.file, undefined, "Review this module's import dependencies.",
+      { imports: m.imports })), ["distinct-static-module-spellings"], ["standard-library-imports", "package-initializers", "runtime-imports", "resolved-coupling"]);
+}
+
+function testing(project: PythonProject, facts: SourceFacts): Dimension {
+  const filters = facts.selection!.options;
+  if (project.documentation.status === "single-file") return skip("testing", "Single-file scope omits project test discovery.");
+  const unavailable = project.tests.filter(t => t.status === "unavailable");
+  if (unavailable.length) return skip("testing",
+    "Incomplete test discovery. Cannot read or parse " + unavailable.map(t => t.file).slice(0, 3).join(", ") +
+    (unavailable.length > 3 ? " and " + (unavailable.length - 3) + " more files." : "."));
+  if (!project.tests.length && (filters.include.length || filters.exclude.length))
+    return skip("testing", "No test files in the filtered selection.");
+  const cases = project.tests.flatMap(file => file.cases.map(item => ({ ...item, file: file.file })));
+  const active = cases.filter(c => c.status === "active");
+  const checking = active.filter(c => c.assertion);
+  return grade("testing", cases.length ? ratio(8 * active.length + 2 * checking.length, cases.length) : 0,
+    "Static pytest and unittest signals. Active cases receive eight points and direct checks two more.",
+    { tests: cases.length, active: active.length, withChecks: checking.length,
+      placeholders: cases.filter(c => c.status === "placeholder").length, skipped: cases.filter(c => c.status === "skipped").length },
+    cases.filter(c => c.status !== "active").map(c => finding("inactiveTest", c.file, c.line, "Review a skipped or placeholder test.",
+      { member: c.member, status: c.status })), ["test-definitions", "direct-assertions"], ["execution", "coverage", "helper-assertions"]);
+}
+
+function security(project: PythonProject): Dimension {
+  const warnings = project.modules.flatMap(m => m.security.map(s => finding(s.kind, m.file, s.line,
+    "Review the security-sensitive call and its inputs. This syntax alone does not establish exploitability.", s, String(s.column))));
+  return grade("security", warnings.length ? warnings.length === 1 ? 6 : 4 : 10,
+    "Selected import-resolved calls with disabled TLS verification, dynamic shell arguments or an unsafe YAML loader.",
+    { sites: warnings.length, modules: project.modules.length }, warnings, ["bounded-call-catalogue"],
+    ["data-flow", "runtime-security", "dependency-advisories", "unresolved-receivers"]);
+}
+
+function documentation(doc: PythonProject["documentation"]): Dimension {
+  if (doc.status === "unavailable" || doc.status === "single-file")
+    return skip("documentation", "Project README unavailable for this scope.");
+  const readme = doc.status === "measured" && doc.substantive;
+  const usage = readme && doc.status === "measured" && doc.usage;
+  const testing = readme && doc.status === "measured" && doc.testing;
+  return grade("documentation", Number(readme) * 4 + Number(usage) * 3 + Number(testing) * 3,
+    "Root README presence and usage and testing/contribution signals.", { readme, usage, testing }, [],
+    ["root-readme"], ["prose-accuracy", "api-completeness"]);
+}
+
+function dependencies(report: PythonProject["dependencies"]): Dimension {
+  if (report.status !== "measured") return skip("dependencyManagement", "No supported static project.dependencies array.");
+  const hazards = new Map<string, string>();
+  for (const { name, kind } of report.requirements) {
+    if (kind === "insecure-url" || kind === "mutable-url" && !hazards.has(name)) hazards.set(name, kind);
+  }
+  const warnings = [...hazards].map(([name, kind]) => finding("dependencyReference", "pyproject.toml", undefined,
+    "Review direct dependency transport or pin the source to an immutable revision.", { name, kind }, name));
+  const insecure = [...hazards.values()].includes("insecure-url");
+  return grade("dependencyManagement", insecure ? 2 : hazards.size ? 6 : 10,
+    "Direct dependency source integrity only. Registry constraints and intentional version pins do not establish freshness.",
+    { declarations: report.requirements.length, affectedPackages: hazards.size, insecureTransport: insecure }, warnings,
+    ["static-project-dependencies", "direct-url-transport-and-immutability"], ["advisories", "resolution", "transitives", "upgrade-compatibility"]);
+}
+
+export function scoreProject(d: Dimensions, project: PythonProject, facts: SourceFacts,
+  bodies: PythonDecomposition, context: PythonErrorContext) {
+  d.errorHandling = { ...d.errorHandling, ...handling(context, project) };
+  if (facts.functions.some(fn => fn.population === "production")) {
+    structure(d, project, bodies);
+    d.architecture = architecture(project);
+    d.security = security(project);
+    d.testing = testing(project, facts);
+    d.documentation = documentation(project.documentation);
+    d.dependencyManagement = dependencies(project.dependencies);
+  } else {
+    for (const key of ["maintainability", "architecture", "security", "testing", "documentation", "dependencyManagement"] as const)
+      d[key] = skip(key, "No selected production implementations.");
+  }
+  d.architecture.projectMetrics = project;
+}
