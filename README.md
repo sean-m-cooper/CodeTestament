@@ -61,7 +61,7 @@ remain honored; unpinned runs use the verified CodeTestament packages.
 
 The shared scorecard contract is documented in `shared/scorecard-schema`.
 
-The [language adapter contract](shared/source-facts/README.md) separates parser facts from shared scoring mechanics. The [development Python adapter](analyzers/python/SCORING.md) supports all nine dimensions in the local 0.9.6 candidate. The published 0.8.0 package retains Method Complexity and Async/Blocking Usage only. Report the actual scored count in either version. See the [Python validation report](docs/validation/python-0.22.0.md) for results and replay instructions.
+The [language adapter contract](shared/source-facts/README.md) separates parser facts from shared scoring mechanics. The [development Python adapter](analyzers/python/SCORING.md) supports all nine dimensions in the local 0.9.7 candidate. The published 0.8.0 package retains Method Complexity and Async/Blocking Usage only. Report the actual scored count in either version. See the [Python validation report](docs/validation/python-0.23.0.md) for results and replay instructions.
 
 
 
