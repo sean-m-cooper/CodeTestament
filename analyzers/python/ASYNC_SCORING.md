@@ -1,5 +1,21 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.22.0 inherited receivers
+
+A direct `self` or `cls` call can follow one explicit `from module import Base`
+into a selected file in the same population. Relative imports and aliases
+are supported. The derived class must have a single base and no local
+binding for that method. The target must be a plain root class.
+An `inherited-method` link records the receiver spelling, import line,
+module, relative level, base class and target owner. The reader checks
+the file path and owner chain. It cannot prove runtime dispatch.
+
+Synchronous paths retain the depth limit and source-level explanations.
+An async target owns its own score. Further virtual dispatch from an
+inherited helper stays unresolved because a subclass could override it.
+Ambiguous modules, detected mutations, multiple bases and custom
+decorators also block inference. No target code is imported.
+
 ## Python 0.21.0 receiver resolution
 
 A direct lexical reference or a matching method on `self` or `cls` can

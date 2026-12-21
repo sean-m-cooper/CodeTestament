@@ -20,7 +20,8 @@ export const asyncLadder = [
   { percent: 15, inclusive: true, score: 4 }, { percent: 20, inclusive: true, score: 2 }
 ];
 interface Step extends Extent { ownerId: string; callId: string; file: string; member: string }
-interface Trace { path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
+interface Inheritance { module: string; level: number; importLine: number; base: string; receiver: string }
+interface Trace { inheritance?: Inheritance; path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
 interface HelperOwner { id: string; file: string; member: string; line: number; population: string; sourceSha256: string; traces: Trace[]; disposition: string }
 export interface PythonAsyncHelpers extends Omit<PythonAsyncUsage, "functions"> { asyncRowsSha256: string; functions: HelperOwner[] }
 interface Documentation { file: string; callId: string; line: number; text: string }
@@ -76,17 +77,34 @@ function helperCounts(rows: HelperOwner[], receivers: boolean) {
     distinctBlockingSourceCalls: new Set(candidates.map(trace => trace.path.at(-1)!.callId)).size };
 }
 
+function inheritedTarget(proof: Inheritance, source: Step, target: Step | PythonAsyncUsage["functions"][number]) {
+  keys(proof, ["module", "level", "importLine", "base", "receiver"]);
+  const { module, level, importLine, base, receiver } = proof;
+  const identifier = /^[\p{ID_Start}_][\p{ID_Continue}]*$/u;
+  const [name, method, extra] = receiver.split(".");
+  const parts = source.file.split("/");
+  check(["self", "cls"].includes(name) && method && identifier.test(method) && extra === undefined &&
+    !method.startsWith("__") && identifier.test(base) && module.split(".").every(s => identifier.test(s)) &&
+    Number.isSafeInteger(level) && level >= 0 && level < parts.length &&
+    Number.isSafeInteger(importLine) && importLine > 0 && importLine < source.line &&
+    source.member.split(".").length === 2 && target.member === base + "." + method, "invalid inherited receiver");
+  const roots = level ? [parts.slice(0, -level).join("/") + "/"] : ["", "src/"];
+  check(source.file !== target.file && roots.some(root => [".py", "/__init__.py"].some(suffix =>
+    root + module.replaceAll(".", "/") + suffix === target.file)), "base import does not match target file");
+}
+
 function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, PythonAsyncUsage["functions"][number]>, links: Map<string, Trace>, features: AsyncFeatures) {
   const { methods, files, receivers } = features;
   const asyncLink = receivers && trace.status === "async-owner-link";
-  keys(trace, ["path", "executionContext", "status", "reason", "target", ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
+  const inherited = features.inherited && trace.reason === "inherited-method";
+  keys(trace, ["path", "executionContext", "status", "reason", "target", ...(inherited ? ["inheritance"] : []), ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
   check(contexts.includes(trace.executionContext) && nonempty(trace.reason), "invalid execution context/reason");
   check(Array.isArray(trace.path) && trace.path.length > 0 && trace.path.length <= 4, "helper depth exceeded");
   const used = new Set<string>();
   for (const [index, step] of trace.path.entries()) {
     keys(step, ["ownerId", "callId", "file", "member", ...locationKeys]); extent(step);
     const owner = owners.get(step.ownerId);
-    check(owner && owner.file === row.file && step.file === owner.file && step.member === owner.member &&
+    check(owner && (owner.file === row.file || features.inherited && index > 0 && owner.population === row.population) && step.file === owner.file && step.member === owner.member &&
       step.line >= owner.line && step.endLine <= owner.endLine && !used.has(owner.id), "path owner/location mismatch");
     used.add(owner.id);
     check(step.callId === fingerprint([step.ownerId, location(step)]), "path call identity mismatch");
@@ -106,10 +124,11 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
     const sameClass = methods && trace.reason === "same-class-method" && source.member.includes(".") &&
       source.member.split(".").slice(0, -1).join(".") === target?.member.split(".").slice(0, -1).join(".");
     check(trace.target === null && target?.functionKind === (asyncLink ? "AsyncFunctionDef" : "FunctionDef") &&
-      target.file === row.file && (asyncLink || (!used.has(target.id) && trace.path.length <= 3)) &&
-      (sameClass || (trace.reason === "bounded-lexical-definition" ||
+      (inherited ? target.population === row.population && source.file === row.file : target.file === source.file) && (asyncLink || (!used.has(target.id) && trace.path.length <= 3)) &&
+      (inherited || sameClass || (trace.reason === "bounded-lexical-definition" ||
         receivers && trace.reason === "constructed-method" && target.member.split(".").length === 2) &&
         target.line < source.line), "invalid local helper link");
+    if (inherited) inheritedTarget(trace.inheritance!, source, target);
   } else check(trace.status === "unresolved" && trace.target === null, "invalid unresolved trace");
 }
 
@@ -158,6 +177,11 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
         const partial = adapter.partialCallee.partial?.callback?.reference;
         const callback = adapter.callbackPartial?.partial?.callback?.reference ?? old.callback?.reference;
         const callbackMode = call.executionContext === "async-body" ? "thread-helper-callback" : call.executionContext;
+        if (trace.inheritance) {
+          check(call.binding.reason === "non-import-or-ambiguous-binding" && call.binding.syntax === trace.inheritance.receiver &&
+            old.localCallee === null && call.executionContext === trace.executionContext, "inherited link contradicts root call");
+          continue;
+        }
         const references = [
           { reference: old.localCallee, mode: call.executionContext }, { reference: partial, mode: call.executionContext },
           { reference: adapter.decoratedCallee, mode: callbackMode },
@@ -243,8 +267,8 @@ export function validateAsyncScoring(value: unknown, base: PythonAsyncHelpers, u
 export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScoring | null, complete: boolean, features: AsyncFeatures): Dimension {
   const { methods, files, receivers } = features;
   const scope: Dimension["scope"] = { id: pythonAsyncPolicy, coverage: "partial",
-    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), ...(receivers ? ["local-receiver-links", "separate-async-owners"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
-    excludes: ["test-support-generated-scoring", "runtime-performance", "complete-blocking-detection", "resolved-receiver-types", "cross-file-call-graphs", "business-correctness"] };
+    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), ...(receivers ? ["local-receiver-links", "separate-async-owners"] : []), ...(features.inherited ? ["explicit-import-single-base"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
+    excludes: ["test-support-generated-scoring", "runtime-performance", "complete-blocking-detection", "resolved-receiver-types", features.inherited ? "general-cross-file-dispatch" : "cross-file-call-graphs", "business-correctness"] };
   const details = complete && report?.status === "complete" ? asyncScoreSummary(report.functions, files) : null;
   if (details?.score === null || !details) return { ...dimension, scope,
     status: complete ? "skipped" : "failed", basis: complete ? "Async/Blocking Usage unavailable: no selected production async implementations." : "Python analysis incomplete; no async score is usable." };

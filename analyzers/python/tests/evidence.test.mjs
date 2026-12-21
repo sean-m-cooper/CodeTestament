@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.21.0') {
+  if (evidence.tool.version === '0.22.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.21.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.22.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.21.0');
+  assert.equal(evidence.tool.version, '0.22.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.21.0');
+  assert.equal(evidence.tool.version, '0.22.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v6');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v7');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1772,6 +1772,38 @@ async def call():
   ]) {
     const copy = structuredClone(evidence);
     change(copy.dimensions.performanceAsync);
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('inherited receiver validates selected base, source path, async ownership and import provenance', t => {
+  const f = fixture(t);
+  f.write('pkg/base.py', `import time
+class Parent:
+    def save(self): time.sleep(1)
+    async def read(self): time.sleep(2)
+`);
+  f.write('pkg/work.py', `from .base import Parent as Store
+class Child(Store):
+    async def run(self):
+        self.save()
+        await self.read()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  const traces = item => item.helperReview.functions.find(r => r.member === 'Child.run').traces;
+  assert.deepEqual(traces(d).map(t => t.status), ['local-helper-link', 'blocking-candidate', 'async-owner-link']);
+  assert.deepEqual(traces(d)[1].path.map(s => s.file), ['pkg/work.py', 'pkg/base.py']);
+  for (const change of [
+    rows => { rows[0].inheritance.module = 'unrelated'; },
+    rows => { rows[0].inheritance.receiver = 'self.other'; },
+    rows => { rows[1].path[1].file = 'pkg/work.py'; },
+    rows => { rows[2].targetOwnerId = rows[0].targetOwnerId; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(traces(copy.dimensions.performanceAsync));
     assert.throws(() => validateEvidence(copy));
   }
 });

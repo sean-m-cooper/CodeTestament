@@ -243,6 +243,42 @@ async def run(client, fn):
             result = self.analyze(source)
             self.assertNotIn("thread-helper-callback", result["summary"]["unresolvedPathsByContext"])
 
+    def test_inherited_calls_preserve_ownership_and_stop_at_virtual_dispatch(self):
+        self.root.joinpath("base.py").write_text("""import time
+class Parent:
+    def save(self): time.sleep(1)
+    async def refresh(self): time.sleep(2)
+    def delegate(self): self.save()
+    def required(self):
+        # Synchronous delay required by the external protocol
+        time.sleep(3)
+""", encoding="utf-8")
+        result = self.analyze("""from base import Parent as Base
+class Child(Base):
+    async def run(self): self.save()
+    async def chain(self): await self.refresh()
+    async def documented(self): self.required()
+class Another(Base):
+    def save(self): pass
+    async def run(self): self.delegate()
+""")
+        rows = {row["member"]: row for row in result["functions"]}
+        self.assertEqual([name for name, row in rows.items() if row["affected"]], ["Parent.refresh", "Child.run"])
+        self.assertEqual(rows["Child.chain"]["unresolvedPaths"], [])
+        self.assertEqual(rows["Another.run"]["unresolvedPaths"][0]["reason"], "inherited-virtual-dispatch")
+        self.assertEqual(rows["Child.documented"]["observations"][0]["documentation"][0]["file"], "base.py")
+
+    def test_inheritance_vetoes_overrides_rebinding_and_ambiguous_shapes(self):
+        self.root.joinpath("base.py").write_text("import time\nclass Base:\n    def save(self): time.sleep(1)\n")
+        source = "from base import Base\nclass Child(Base):\n    async def run(self): self.save()\n"
+        for change in ["Base = other\nclass Child(Base):", "class Child(Base, Other):",
+                       "@transform\nclass Child(Base):", "class Child(Base):\n    save = replacement",
+                       "class Child(Base):\n    def save(self): pass", "Base.save = other\nclass Child(Base):",
+                       "class Child(Base):\n    def __init__(self): self.save = other"]:
+            with self.subTest(change=change):
+                self.assertEqual(self.analyze(source.replace("class Child(Base):", change))["summary"]["affectedOwners"], 0)
+        self.assertEqual(self.analyze(source, include=["work.py"])["summary"]["affectedOwners"], 0)
+
     def test_execution_context_matrix(self):
         prefix = "import time\nimport asyncio\nfrom functools import partial\nfrom asgiref.sync import sync_to_async\ndef work():\n    time.sleep(1)\n"
         cases = [

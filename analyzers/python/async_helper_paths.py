@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from async_inheritance import Inheritance
 from async_adapters import Adapters, AdapterCalls
 from async_provenance import ContextCalls
 import async_usage as usage
@@ -23,7 +24,8 @@ def partial_callback(value):
 
 
 class FilePaths:
-    def __init__(self, tree, owners, file, budget):
+    def __init__(self, tree, owners, file, budget, inheritance=None):
+        self.inheritance = inheritance
         self.bindings = usage.Bindings(tree)
         self.owners, self.file, self.budget = owners, file, budget
         self.provenance = Adapters(self.bindings, owners, file)
@@ -63,10 +65,14 @@ class FilePaths:
         key = reference["definition"]["ownerId"]
         link_reason = {"unique-same-class-method": "same-class-method",
                        "local-constructor-method": "constructed-method"}.get(reference.get("reason"), "bounded-lexical-definition")
+        proof = {}
+        if "inheritance" in reference:
+            link_reason = "inherited-method"
+            proof["inheritance"] = reference["inheritance"]
         if isinstance(self.nodes.get(key), ast.AsyncFunctionDef):
             # The callee already has its own async row. Do not traverse it here.
             traces.append({"path": path, "executionContext": execution, "status": "async-owner-link",
-                           "reason": link_reason, "target": None, "targetOwnerId": key})
+                           "reason": link_reason, "target": None, "targetOwnerId": key, **proof})
             return
         reason = None
         if key in visited:
@@ -83,7 +89,7 @@ class FilePaths:
             traces.append({"path": path, "executionContext": execution, "status": "unresolved", "reason": reason, "target": None})
             return
         traces.append({"path": path, "executionContext": execution, "status": "local-helper-link",
-                       "reason": link_reason, "target": None, "targetOwnerId": key})
+                       "reason": link_reason, "target": None, "targetOwnerId": key, **proof})
         self.walk(key, path, execution, visited | {key}, traces)
 
     def unknown_reason(self, key, binding, local):
@@ -119,14 +125,26 @@ class FilePaths:
                 continue
             local = lexical["localCallee"]
             partial = partial_callback(adapter["partialCallee"])
-            if local and local["status"] == "local-definition":
+            if (local and local.get("reason") == "unique-same-class-method" and path[0]["file"] != self.file):
+                # Base code may dispatch back to a subclass override.
+                traces.append({"path": path, "executionContext": mode, "status": "unresolved",
+                               "reason": "inherited-virtual-dispatch", "target": None})
+            elif local and local["status"] == "local-definition":
                 self.follow(local, path, mode, visited, traces)
             elif partial:
                 self.follow(partial, path, mode, visited, traces)
             elif call["category"] == "unresolved-call" and not (lexical["storedWrapper"] and
                     lexical["storedWrapper"]["status"] == "stored-wrapper-syntax"):
-                traces.append({"path": path, "executionContext": mode, "status": "unresolved",
-                               "reason": self.unknown_reason(key, call["binding"], local), "target": None})
+                reason = self.unknown_reason(key, call["binding"], local)
+                inherited = None
+                if self.inheritance and reason == "unresolved-member" and path[0]["file"] == self.file:
+                    inherited = self.inheritance.resolve(self, key, call["binding"]["syntax"])
+                if inherited:
+                    target, link = inherited
+                    target.follow(link, path, mode, visited, traces)
+                else:
+                    traces.append({"path": path, "executionContext": mode, "status": "unresolved",
+                                   "reason": reason, "target": None})
             if lexical["callback"]:
                 callback = partial_callback(adapter["callbackPartial"]) or lexical["callback"]["reference"]
                 # Constructor callbacks are only references, never evidence of an invocation.
@@ -165,7 +183,7 @@ def review(target, facts, base):
         "asyncRowsSha256": usage.fingerprint(base["functions"]), "subject": base["subject"], "selection": facts["selection"],
         "sourceFactsProducer": facts["producer"], "sourceFactsPolicy": facts["measurementPolicy"],
         "status": "incomplete", "diagnostics": [], "functions": [], "summary": None,
-        "scope": "Bounded same-file lexical synchronous helper paths and callback context. Import spelling, not runtime identity, reachability, successful offloading or performance. Both dimensions remain unscored."}
+        "scope": "Bounded local helpers and one explicitly imported base class. Links identify declarations only."}
     try:
         fresh = usage.review(target, facts, run_id=base["runId"], audit_id=base["auditId"])
         stable = lambda value: {key: item for key, item in value.items() if key != "generatedAtUtc"}
@@ -176,10 +194,15 @@ def review(target, facts, base):
         owners = {row["id"]: row for row in facts["functions"]}
         originals = {row["id"]: row for row in base["functions"] if row["status"] == "observed"}
         rows, budget = [], [0]
-        for record in facts["selection"]["files"]:
-            if record["disposition"] != "analyzed":
-                continue
-            paths = FilePaths(ast.parse(usage.read_verified(root, record)), owners, record["file"], budget)
+        records = {row["file"]: row for row in facts["selection"]["files"] if row["disposition"] == "analyzed"}
+
+        def load(file):
+            tree = ast.parse(usage.read_verified(root, records[file]))
+            return FilePaths(tree, owners, file, budget, inheritance)
+
+        inheritance = Inheritance(records, load)
+        for file in records:
+            paths = load(file)
             for key, node in paths.nodes.items():
                 if not isinstance(node, ast.AsyncFunctionDef):
                     continue

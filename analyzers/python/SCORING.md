@@ -1,6 +1,6 @@
-# Python scoring, adapter 0.21.0
+# Python scoring, adapter 0.22.0
 
-The `python-scoped-nine-v6` ruleset supports nine partial dimensions.
+The `python-scoped-nine-v7` ruleset supports nine partial dimensions.
 Only scored dimensions enter the mean. Always show the actual count and any missing inputs.
 This is an initial policy, without calibration across languages.
 
@@ -27,7 +27,7 @@ Scores round half up to one decimal. Findings explain aggregate inputs and never
 deduct twice. Project measurements are retained under `architecture.projectMetrics`
 and bound to the selection and invocation. The reader checks their consistency
 and replays scoring offline. It cannot authenticate a rewritten artifact.
-Historical 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.19.0 and 0.20.0 evidence retains its original policies. Start a fresh baseline for 0.21.0.
+Historical 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.19.0, 0.20.0 and 0.21.0 evidence retains its original policies. Start a fresh baseline for 0.22.0.
 
 ## Async helper applicability
 
@@ -62,6 +62,10 @@ blocking observations to the caller. The [receiver rules](ASYNC_SCORING.md)
 also cover a unique local assignment from a plain class in the same file.
 A link identifies a declaration. It cannot prove runtime dispatch or
 whether a coroutine is awaited. The owner-rate ladder stays the same.
+
+From 0.22.0, selected code can follow a method on one directly imported
+base class. The same owner counting and documented-intent rules apply
+across the file boundary. See [inheritance limits](ASYNC_SCORING.md).
 
 ## Testing applicability
 
