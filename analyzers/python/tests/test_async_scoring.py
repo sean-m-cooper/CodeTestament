@@ -279,6 +279,25 @@ class Another(Base):
                 self.assertEqual(self.analyze(source.replace("class Child(Base):", change))["summary"]["affectedOwners"], 0)
         self.assertEqual(self.analyze(source, include=["work.py"])["summary"]["affectedOwners"], 0)
 
+    def test_inheritance_requires_one_selected_module_and_preserves_argument_context(self):
+        src = self.root / "src"
+        src.mkdir()
+        base = "import time\nclass Base:\n    def save(self): time.sleep(1)\n"
+        (src / "base.py").write_text(base, encoding="utf-8")
+        source = """import asyncio
+from base import Base
+class Child(Base):
+    async def eager(self): await asyncio.to_thread(fn, self.save())
+    async def dispatched(self): await asyncio.to_thread(self.save)
+"""
+        result = self.analyze(source)
+        self.assertEqual([row["member"] for row in result["functions"] if row["affected"]], ["Child.eager"])
+        self.assertEqual(result["summary"]["unresolvedPathsByContext"]["thread-helper-callback"], 2)
+        (self.root / "base.py").write_text(base, encoding="utf-8")
+        result = self.analyze(source)
+        self.assertEqual(result["summary"]["affectedOwners"], 0)
+        self.assertEqual(result["summary"]["unresolvedPathsByReason"]["unresolved-member"], 1)
+
     def test_execution_context_matrix(self):
         prefix = "import time\nimport asyncio\nfrom functools import partial\nfrom asgiref.sync import sync_to_async\ndef work():\n    time.sleep(1)\n"
         cases = [

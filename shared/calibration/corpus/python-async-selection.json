@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "samples": [
+    {
+      "id": "fastapi",
+      "repository": "fastapi",
+      "url": "https://github.com/fastapi/fastapi",
+      "revision": "48f3584d8bf2326e26b5ccd4fc26156a49e6937b",
+      "role": "ASGI framework and dependency injection",
+      "include": [
+        "fastapi/**"
+      ],
+      "productionPaths": []
+    },
+    {
+      "id": "httpx",
+      "repository": "httpx",
+      "url": "https://github.com/encode/httpx",
+      "revision": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "role": "Synchronous and asynchronous HTTP client",
+      "include": [
+        "httpx/**"
+      ],
+      "productionPaths": []
+    },
+    {
+      "id": "anyio",
+      "repository": "anyio",
+      "url": "https://github.com/agronholm/anyio",
+      "revision": "f1a3414779fe762f05995071aa8d793d97a88eb1",
+      "role": "Concurrency and thread dispatch",
+      "include": [
+        "src/anyio/**"
+      ],
+      "productionPaths": []
+    },
+    {
+      "id": "aiohttp",
+      "repository": "aiohttp",
+      "url": "https://github.com/aio-libs/aiohttp",
+      "revision": "55a2b7708037272a45078cbd0d6635d3fa010cfb",
+      "role": "Async HTTP server and client",
+      "include": [
+        "aiohttp/**"
+      ],
+      "productionPaths": []
+    }
+  ]
+}

@@ -6,11 +6,17 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 
-const [dist, repositories, output] = process.argv.slice(2);
+const [dist, repositories, output, group = 'all'] = process.argv.slice(2);
+assert.ok(['all', 'original', 'extended'].includes(group), 'Choose all, original or extended.');
 assert.ok(dist && repositories && output, 'Supply installed dist, clone parent and new output directory.');
 fs.mkdirSync(output);
 const { validateEvidence } = await import(pathToFileURL(path.resolve(dist, 'evidence-tools.js')));
-const { samples } = JSON.parse(fs.readFileSync(new URL('../../shared/calibration/corpus/python-selection.json', import.meta.url)));
+const readSamples = name => JSON.parse(fs.readFileSync(new URL('../../shared/calibration/corpus/' + name, import.meta.url))).samples;
+const samples = [
+  ...(group === 'extended' ? [] : readSamples('python-selection.json')),
+  ...(group === 'original' ? [] : readSamples('python-async-selection.json'))
+];
+assert.equal(new Set(samples.map(sample => sample.id)).size, samples.length);
 const auditId = randomUUID();
 for (const sample of samples) {
   const root = path.resolve(repositories, sample.repository);

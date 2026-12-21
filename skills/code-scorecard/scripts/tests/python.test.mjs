@@ -378,7 +378,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(dimensions.testing.score, 0);
     assert.equal(dimensions.testing.summary.placeholders, 1);
     assert.equal(dimensions.testing.summary.withChecks, 0);
-    assert.equal(inspection.evidence.analysis.ruleset, 'python-scoped-nine-v6');
+    assert.equal(inspection.evidence.analysis.ruleset, 'python-scoped-nine-v7');
     assert.equal(dimensions.documentation.score, 10);
     assert.equal(dimensions.architecture.projectMetrics.runId, run.runId);
     assert.equal(success('--ecosystem', 'python', '--existing', run.artifacts.evidence).fresh, false);

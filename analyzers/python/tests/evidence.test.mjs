@@ -1346,7 +1346,7 @@ async def unresolved(client):
   assert.equal(d.findings.filter(row => row.severity === 'warning').length, 1);
   assert.equal(evidence.dimensions.errorHandling.status, 'skipped');
   assert.equal(evidence.dimensions.errorHandling.score, undefined);
-  for (const name of ['async_scoring.py', 'async_helper_paths.py', 'review_cli.py', 'ASYNC_SCORING.md'])
+  for (const name of ['async_scoring.py', 'async_helper_paths.py', 'async_inheritance.py', 'review_cli.py', 'ASYNC_SCORING.md'])
     assert.ok(fs.existsSync(path.join(packageRoot, 'dist/python', name)));
 });
 
