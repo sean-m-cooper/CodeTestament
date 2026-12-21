@@ -1878,3 +1878,25 @@ test('reStructuredText Python examples retain the actual import line', t => {
   assert.deepEqual(evidence.dimensions.architecture.projectMetrics.documentation.signals.usage,
     { kind: 'command', line: 6 });
 });
+
+test('architecture preserves raw fan-out and counts local modules and outside roots separately', t => {
+  const f = fixture(t);
+  const imports = Array.from({length: 12}, (_, i) => 'import vendor.api' + i).join('\n');
+  f.write('src/pkg/app.py', imports + '\nfrom .local import value\nimport pkg.local\ndef run(): return value\n');
+  f.write('src/pkg/local.py', 'value = 3\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.architecture;
+  assert.equal(d.score, 10);
+  assert.equal(d.scoringDecision.inputs.rawWorst, 14);
+  assert.equal(d.scoringDecision.inputs.worst, 2);
+  assert.deepEqual(d.importReview, [{ file: 'src/pkg/app.py', raw: 14, counted: 2,
+    internalTargets: ['pkg.local'], outsideRoots: ['vendor'] }]);
+  d.importReview[0].counted++;
+  assert.throws(() => validateEvidence(evidence));
+  f.write('src/pkg/app.py', imports.replaceAll('vendor.', 'pkg.') + '\ndef run(): return 3\n');
+  const local = f.run().evidence.dimensions.architecture;
+  assert.equal(local.scoringDecision.inputs.worst, 12);
+  assert.equal(local.findings[0].observations.importScope.internalTargets.length, 12);
+  assert.equal(local.findings[0].observations.importScope.outsideRoots.length, 0);
+});

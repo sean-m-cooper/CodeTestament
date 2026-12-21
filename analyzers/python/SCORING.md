@@ -15,7 +15,7 @@ runs omit project documentation, test discovery and dependency grades.
 | Maintainability | For each production statement body, V = max(1, token count × log₂(max(2, unique tokens))). Clamp (171 − 5.2 ln V − 0.23 CC − 16.2 ln(max(1, statements))) × 100/171 to 0–100. Syntax MI values 0/40/60/80/100 map to 0/2/6/8/10. Tokens count names, attributes, literals and operators, excluding docstrings and nested definitions. No source text or literal values are needed to replay the calculation. |
 | Error Handling | Count each eligible production handler once, including module and class suites. Exclude unresolved empty suites from numerator and denominator. Bounded continuations recognize explicit returns and raises. They leave uncertain generator, loop and selective-handler exits for review. Score 10 × (1 − unexplained empty suites / handlers), capped at 9 if any are unexplained. Local documentation, recognized optional import guards and immediate literal fallbacks avoid a penalty. Tool directives alone do not explain intent. Substantive handlers receive no penalty. The score says nothing about recovery correctness. No eligible handlers means unavailable. |
 | Async/Blocking Usage | Preserve the [async policy](ASYNC_SCORING.md), including unavailable when no production async bodies exist. |
-| Architecture | Count distinct static import targets per production module, excluding standard-library spellings, package initializers, future imports, explicit same-name reexports and conventional TYPE_CHECKING blocks. Over 10 is a hotspot. Score 10 − min(6, 12 × hotspot fraction) − min(4, 2 × max(0, peak / 10 − 1)). This measures syntax, not resolved dependencies or responsibility boundaries. |
+| Architecture | Count distinct project import targets and one per outside import root per production module, excluding standard-library spellings, package initializers, future imports, explicit same-name reexports and conventional TYPE_CHECKING blocks. Over 10 is a hotspot. Score 10 − min(6, 12 × hotspot fraction) − min(4, 2 × max(0, peak / 10 − 1)). This measures syntax, not resolved dependencies or responsibility boundaries. |
 | Testing | Count active definitions and recognized checks separately. For eligible cases, score (2 × active + 8 × checked) / eligible. Conditional cases stay outside the denominator. Skips and placeholders receive zero. See the static discovery limits below. |
 | Security | Count assessed production calls in the lexical catalogue below. Zero, one or multiple flagged calls score 10, 6 or 4 when at least one call is assessable. Absent or wholly unresolved populations are unavailable. |
 | Documentation | A root README with at least 40 alphanumeric characters earns 4, with 3 each for usage or installation guidance and test or contribution guidance. Commands, Python examples and guide references supply line evidence. A badge, feature claim or heading alone earns no guidance points. Missing README earns zero. Unreadable input is unavailable. |
@@ -45,6 +45,23 @@ From 0.20.0 the [blocking catalogue](ASYNC_SCORING.md) includes synchronous
 filesystem calls. Report `ownersWithUnresolvedEagerPaths` separately from
 `ownersWithUnresolvedPaths`. The latter also includes deferred work and
 callbacks. Neither count measures the number of blocking operations.
+
+## Architecture import scope
+
+From 0.23.0 the scored unit for outside imports is the top-level Python
+import name. For example, three Starlette modules count as one outside
+dependency in FastAPI. Three FastAPI modules still count separately.
+Derive local roots from selected production paths, allowing a leading
+`src/`. Resolve leading dots against the importing file when possible
+so equivalent local spellings count once. Keep relative names distinct
+when the package boundary is uncertain. This heuristic can group omitted
+local code or separate a distribution spanning multiple import roots.
+
+`architecture.projectMetrics.modules[].imports` keeps the original targets.
+`architecture.importReview` shows raw and counted fan-out, local targets
+and outside roots for every module with more than ten raw imports. Only
+counts above ten after grouping produce findings. The hotspot-rate and
+peak-severity formula stays unchanged. Earlier versions use raw spellings.
 
 ## Documentation applicability
 

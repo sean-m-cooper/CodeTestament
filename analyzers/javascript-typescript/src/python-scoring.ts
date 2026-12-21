@@ -103,17 +103,53 @@ function handling(context: PythonErrorContext, project: PythonProject): Dimensio
     ["unresolved-empty-suites", "semantic-recovery", "exception-type-resolution", "context-manager-suppression"]);
 }
 
-function architecture(project: PythonProject): Dimension {
+type ModuleRow = PythonProject["modules"][number];
+
+function moduleParts(file: string) {
+  return file.replace(/^src\//, "").replace(/\.py$/, "").split("/");
+}
+
+/** Use selected source roots as a boundary, without importing or resolving distributions. */
+function importScope(row: ModuleRow, roots: Set<string>) {
+  const path = moduleParts(row.file);
+  const internal = new Set<string>(), outside = new Set<string>();
+  for (const spelling of row.imports) {
+    const level = spelling.match(/^\.+/)?.[0].length ?? 0;
+    const root = spelling.split(".")[0];
+    if (level) {
+      // Keep an out-of-scope relative spelling distinct when the package root is unknown.
+      internal.add(level < path.length ? [...path.slice(0, -level), spelling.slice(level)].join(".") : spelling);
+    } else if (roots.has(root)) internal.add(spelling);
+    else outside.add(root);
+  }
+  return { file: row.file, raw: row.imports.length, counted: internal.size + outside.size,
+    internalTargets: [...internal].sort(), outsideRoots: [...outside].sort() };
+}
+
+function architecture(project: PythonProject, grouped: boolean): Dimension {
   const modules = project.modules.filter(m => !/(^|\/)__init__\.py$/.test(m.file));
   if (!modules.length) return skip("architecture", "No production modules outside package initializers.");
-  const hotspots = modules.filter(m => m.imports.length > 10);
-  const worst = Math.max(...modules.map(m => m.imports.length));
+  const roots = new Set(project.modules.map(m => moduleParts(m.file)[0]));
+  const rows = modules.map(m => ({ ...m, scope: grouped ? importScope(m, roots) : undefined }));
+  const count = (m: typeof rows[number]) => m.scope?.counted ?? m.imports.length;
+  const hotspots = rows.filter(m => count(m) > 10);
+  const worst = Math.max(...rows.map(count));
   const penalty = Math.min(6, 12 * hotspots.length / modules.length) + Math.min(4, 2 * Math.max(0, worst / 10 - 1));
-  return grade("architecture", ratio(Math.round((10 - penalty) * 1e6), 1e6),
-    "Import fan-out by production module. Hotspot prevalence and peak severity are review signals.",
-    { eligibleModules: modules.length, hotspots: hotspots.length, worst, threshold: 10 },
+  const rawHotspots = rows.filter(m => m.imports.length > 10);
+  const dimension = grade(grouped ? "architecture-import-scope" : "architecture", ratio(Math.round((10 - penalty) * 1e6), 1e6),
+    grouped ? "Import fan-out counts distinct project targets and one per outside import root. Review signals only." :
+      "Import fan-out by production module. Hotspot prevalence and peak severity are review signals.",
+    { eligibleModules: modules.length, hotspots: hotspots.length, worst, threshold: 10,
+      ...(grouped ? { rawHotspots: rawHotspots.length, rawWorst: Math.max(...rows.map(m => m.imports.length)) } : {}) },
     hotspots.map(m => finding("importFanOut", m.file, undefined, "Review this module's import dependencies.",
-      { imports: m.imports })), ["distinct-static-module-spellings"], ["standard-library-imports", "package-initializers", "runtime-imports", "resolved-coupling"]);
+      { imports: m.imports, ...(m.scope ? { importScope: m.scope } : {}) })),
+    grouped ? ["distinct-project-targets", "outside-import-roots"] : ["distinct-static-module-spellings"],
+    ["standard-library-imports", "package-initializers", "runtime-imports", "resolved-coupling"]);
+  if (grouped) {
+    dimension.importReview = rawHotspots.map(m => m.scope);
+    dimension.measurementHash = hash(JSON.stringify(rows.map(m => [m.file, m.imports])));
+  }
+  return dimension;
 }
 
 function testChecks(project: PythonProject): Dimension {
@@ -257,11 +293,11 @@ function dependencyHealth(report: PythonProject["dependencies"], multipleFormats
 }
 
 export function scoreProject(d: Dimensions, project: PythonProject, facts: SourceFacts,
-  bodies: PythonDecomposition, context: PythonErrorContext) {
+  bodies: PythonDecomposition, context: PythonErrorContext, groupedImports: boolean) {
   d.errorHandling = { ...d.errorHandling, ...handling(context, project) };
   if (facts.functions.some(fn => fn.population === "production")) {
     structure(d, project, bodies);
-    d.architecture = architecture(project);
+    d.architecture = architecture(project, groupedImports);
     d.security = project.version >= 2 ? securityUsage(project) : security(project);
     d.testing = testing(project, facts);
     d.documentation = documentation(project.documentation);

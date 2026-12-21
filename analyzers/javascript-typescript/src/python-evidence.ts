@@ -130,7 +130,7 @@ function buildEvidence(profile: typeof currentProfile, facts: SourceFacts | null
   if (profile.asyncScoring) dimensions.performanceAsync = scorePythonAsync(dimensions.performanceAsync, asyncScoring, complete, asyncFeatures(profile));
   if ((profile === currentProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine) && complete) {
     validateProject(project, facts, subject, ids, profile === currentProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile ? 4 : profile === testingProfile ? 3 : profile === healthProfile ? 2 : 1);
-    scoreProject(dimensions, project, facts, decomposition!, context!);
+    scoreProject(dimensions, project, facts, decomposition!, context!, profile === currentProfile);
   }
   return { schemaVersion: 3, generatedAtUtc: new Date().toISOString(),
     tool: { name: "CodeTestament.Python", version: profile.version, ecosystem: "python" }, subject,
