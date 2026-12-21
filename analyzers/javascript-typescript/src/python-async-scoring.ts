@@ -131,6 +131,25 @@ function inheritedTarget(proof: Inheritance, source: Step, target: Step | Python
     root + module.replaceAll(".", "/") + suffix === target.file)), "base import does not match target file");
 }
 
+const extraBuiltins = new Set("anext aiter memoryview map vars slice divmod ConnectionResetError ConnectionError ExceptionGroup BaseExceptionGroup".split(" "));
+const valueMethods = new Map(Object.entries({
+  str: "join encode format upper lower startswith endswith split strip replace",
+  bytes: "join decode startswith endswith split strip replace",
+  bytearray: "append extend clear decode join",
+  list: "append extend clear insert pop remove sort reverse copy",
+  dict: "get items keys values update pop clear setdefault copy",
+  set: "add update intersection issubset discard remove clear pop copy"
+}).map(([key, methods]) => [key, new Set(methods.split(" "))]));
+
+function identifiedTarget(trace: Trace) {
+  const parts = trace.target?.split(".");
+  check(parts && parts[0] === "builtins", "missing builtin target");
+  if (trace.reason === "builtin-name")
+    check(parts.length === 2 && extraBuiltins.has(parts[1]), "invalid builtin name");
+  else check(["literal-method", "local-value-method"].includes(trace.reason) &&
+    parts.length === 3 && valueMethods.get(parts[1])?.has(parts[2]), "invalid builtin method");
+}
+
 function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, PythonAsyncUsage["functions"][number]>, links: Map<string, Trace>, features: AsyncFeatures) {
   const { methods, files, receivers } = features;
   const asyncLink = receivers && trace.status === "async-owner-link";
@@ -158,15 +177,19 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
       check(owner.functionKind === "FunctionDef", "helper must be synchronous");
     }
   }
-  if (trace.status === "blocking-candidate") check(blockingCatalogue(files).includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
+  if (features.resolution && trace.status === "identified-call") identifiedTarget(trace);
+  else if (trace.status === "blocking-candidate") check(blockingCatalogue(files).includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
   else if (trace.status === "local-helper-link" || asyncLink) {
     const target = owners.get(trace.targetOwnerId!);
     const source = trace.path.at(-1)!;
+    const declared = features.resolution && asyncLink && target && target.file === source.file &&
+      (trace.reason === "later-async-function" && !target.member.includes(".") && target.line > source.line ||
+       trace.reason === "qualified-async-method" && target.member.split(".").length === 2);
     const sameClass = methods && trace.reason === "same-class-method" && source.member.includes(".") &&
       source.member.split(".").slice(0, -1).join(".") === target?.member.split(".").slice(0, -1).join(".");
     check(trace.target === null && target?.functionKind === (asyncLink ? "AsyncFunctionDef" : "FunctionDef") &&
       (inherited || relative ? target.population === row.population && source.file === row.file : target.file === source.file) && (asyncLink || (!used.has(target.id) && trace.path.length <= 3)) &&
-      (relative || inherited || sameClass || (trace.reason === "bounded-lexical-definition" ||
+      (declared || relative || inherited || sameClass || (trace.reason === "bounded-lexical-definition" ||
         receivers && trace.reason === "constructed-method" && target.member.split(".").length === 2) &&
         target.line < source.line), "invalid local helper link");
     if (relative) relativeTarget(trace.relativeImport!, source, target);
@@ -204,6 +227,14 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
       if (trace.path.length !== 1) continue;
       if (call.category === "blocking-call-candidate") {
         check(trace.status === "blocking-candidate" && trace.target === call.binding.target && trace.executionContext === call.executionContext && trace.reason === "catalogue-import-spelling", "direct blocking observation changed");
+      } else if (trace.status === "identified-call") {
+        const { syntax, reason } = call.binding;
+        check(call.category === "unresolved-call" && trace.executionContext === call.executionContext && (
+          trace.reason === "builtin-name" && reason === "no-lexical-import" && trace.target === "builtins." + syntax ||
+          trace.reason === "literal-method" && reason === "dynamic-callee-expression" && syntax === null ||
+          trace.reason === "local-value-method" && reason === "non-import-or-ambiguous-binding" &&
+            syntax?.split(".").length === 2 && syntax.split(".")[1] === trace.target!.split(".")[2]),
+          "identified target contradicts root call");
       } else if (trace.status === "blocking-candidate") {
         const old = contextual.get(call.id)!, adapter = adapted.get(call.id)!;
         const partial = adapter.partialCallee.partial?.callback?.reference;
@@ -218,6 +249,13 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
         const partial = adapter.partialCallee.partial?.callback?.reference;
         const callback = adapter.callbackPartial?.partial?.callback?.reference ?? old.callback?.reference;
         const callbackMode = call.executionContext === "async-body" ? "thread-helper-callback" : call.executionContext;
+        if (trace.reason === "qualified-async-method" || trace.reason === "later-async-function") {
+          check(call.binding.reason === "non-import-or-ambiguous-binding" &&
+            call.binding.syntax === owners.get(trace.targetOwnerId!)!.member && call.executionContext === trace.executionContext &&
+            (trace.reason === "later-async-function" ? old.localCallee?.reason === "definition-not-before-reference" : !old.localCallee),
+            "async declaration contradicts root call");
+          continue;
+        }
         if (trace.relativeImport) {
           check(call.binding.reason === "non-import-or-ambiguous-binding" && call.binding.syntax === trace.relativeImport.spelling &&
             (!old.localCallee || old.localCallee.reason === "not-a-direct-function-definition") &&

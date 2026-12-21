@@ -7,7 +7,7 @@ from pathlib import Path
 
 from async_inheritance import Inheritance
 from async_adapters import Adapters, AdapterCalls
-from async_provenance import ContextCalls
+from async_provenance import ContextCalls, before
 import async_usage as usage
 from review_cli import run
 
@@ -23,13 +23,83 @@ def partial_callback(value):
     return None
 
 
+# These targets describe syntax only. Built-ins can invoke user-defined code.
+EXTRA_BUILTINS = set("anext aiter memoryview map vars slice divmod ConnectionResetError ConnectionError ExceptionGroup BaseExceptionGroup".split())
+VALUE_METHODS = {
+    "str": {"join", "encode", "format", "upper", "lower", "startswith", "endswith", "split", "strip", "replace"},
+    "bytes": {"join", "decode", "startswith", "endswith", "split", "strip", "replace"},
+    "bytearray": {"append", "extend", "clear", "decode", "join"},
+    "list": {"append", "extend", "clear", "insert", "pop", "remove", "sort", "reverse", "copy"},
+    "dict": {"get", "items", "keys", "values", "update", "pop", "clear", "setdefault", "copy"},
+    "set": {"add", "update", "intersection", "issubset", "discard", "remove", "clear", "pop", "copy"},
+}
+LITERAL_TYPES = {ast.JoinedStr: "str", ast.List: "list", ast.ListComp: "list", ast.Dict: "dict",
+                 ast.DictComp: "dict", ast.Set: "set", ast.SetComp: "set"}
+
+
+class ResolutionCalls(ContextCalls):
+    """Retain the lexical shadow set while locating additional helper targets."""
+    def __init__(self, bindings, node, owner, provenance):
+        super().__init__(bindings, node, owner, provenance)
+        self.resolved = {}
+        self.values = dict(provenance.assignments[self.scope])
+        self.values.update({s.target.id: s for s in self.scope.direct if isinstance(s, ast.AnnAssign)
+                            and isinstance(s.target, ast.Name) and s.value is not None})
+
+    def value_type(self, value, shadowed):
+        if isinstance(value, ast.Constant) and isinstance(value.value, (str, bytes)):
+            return type(value.value).__name__
+        if (isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in VALUE_METHODS
+                and "builtins" not in self.bindings.mutated_modules
+                and self.bindings.resolve(value.func, self.scope, shadowed=shadowed)[1] == "no-lexical-import"):
+            return value.func.id
+        return LITERAL_TYPES.get(type(value))
+
+    def builtin(self, func, reason, shadowed):
+        # A literal's type does not depend on lexical bindings or reflective writes.
+        if (isinstance(func, ast.Name) and reason == "no-lexical-import" and func.id in EXTRA_BUILTINS
+                and "builtins" not in self.bindings.mutated_modules):
+            return "builtin-name", "builtins." + func.id
+        if not isinstance(func, ast.Attribute):
+            return None
+        value = func.value
+        if isinstance(value, ast.Name):
+            assignment = self.values.get(value.id)
+            if (reason != "non-import-or-ambiguous-binding" or not assignment
+                    or len(self.scope.bindings[value.id]) != 1 or not before(assignment, func)
+                    or usage.dotted(func) in self.provenance.writes):
+                return None
+            kind = self.value_type(assignment.value, frozenset())
+            origin = "local-value-method"
+        else:
+            kind = self.value_type(value, shadowed)
+            origin = "literal-method"
+        if kind and func.attr in VALUE_METHODS[kind]:
+            return origin, f"builtins.{kind}.{func.attr}"
+        return None
+
+    def record(self, node, context, shadowed, parent):
+        super().record(node, context, shadowed, parent)
+        call = self.rows[-1]
+        if call["category"] != "unresolved-call":
+            return
+        reason = call["binding"]["reason"]
+        builtin = self.builtin(node.func, reason, shadowed)
+        if builtin:
+            self.resolved[call["id"]] = {"status": "identified-call", "reason": builtin[0], "target": builtin[1]}
+        elif reason == "non-import-or-ambiguous-binding":
+            link = self.provenance.async_declaration(node.func, self.scope)
+            if link:
+                self.resolved[call["id"]] = link
+
+
 class FilePaths:
     def __init__(self, tree, owners, file, budget, inheritance=None, package=None):
         self.inheritance = inheritance
         self.bindings = usage.Bindings(tree, file, package)
         self.owners, self.file, self.budget = owners, file, budget
         self.provenance = Adapters(self.bindings, owners, file)
-        self.nodes, self.cache = {}, {}
+        self.nodes, self.cache, self.resolved = {}, {}, {}
         for node in self.bindings.scopes:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 key = usage.digest(f"{file}|{node.lineno}|{node.col_offset}|{type(node).__name__}")
@@ -44,11 +114,12 @@ class FilePaths:
     def measure(self, key):
         if key not in self.cache:
             node, owner = self.nodes[key], self.owners[key]
-            contextual = ContextCalls(self.bindings, node, owner, self.provenance)
+            contextual = ResolutionCalls(self.bindings, node, owner, self.provenance)
             measurement, contexts = contextual.measure(node)
             adapter = AdapterCalls(self.bindings, node, owner, self.provenance)
             if adapter.measure(node) != measurement:
                 raise ValueError("Local helper call measurements disagree.")
+            self.resolved.update(contextual.resolved)
             self.spend(len(measurement["calls"]))
             self.cache[key] = measurement, {row["callId"]: row for row in contexts}, adapter.observations
         return self.cache[key]
@@ -66,6 +137,8 @@ class FilePaths:
         link_reason = {"unique-same-class-method": "same-class-method",
                        "local-constructor-method": "constructed-method"}.get(reference.get("reason"), "bounded-lexical-definition")
         proof = {}
+        if reference.get("reason") in {"qualified-async-method", "later-async-function"}:
+            link_reason = reference["reason"]
         if "relativeImport" in reference:
             link_reason = "relative-function"
             proof["relativeImport"] = reference["relativeImport"]
@@ -139,6 +212,13 @@ class FilePaths:
                 self.follow(partial, path, mode, visited, traces)
             elif call["category"] == "unresolved-call" and not (lexical["storedWrapper"] and
                     lexical["storedWrapper"]["status"] == "stored-wrapper-syntax"):
+                identified = self.resolved.get(call["id"])
+                if identified:
+                    if identified["status"] == "identified-call":
+                        traces.append({"path": path, "executionContext": mode, **identified})
+                    else:
+                        self.follow(identified, path, mode, visited, traces)
+                    continue
                 reason = self.unknown_reason(key, call["binding"], local)
                 resolved = None
                 if self.inheritance and path[0]["file"] == self.file:

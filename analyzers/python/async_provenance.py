@@ -104,6 +104,34 @@ class Provenance:
                 "definition": {"ownerId": key, "file": self.file, "member": self.owners[key]["member"],
                                "functionKind": function_kind, **usage.extent(method)}}
 
+    def async_declaration(self, func, scope):
+        """Link a direct class-qualified method or later module async declaration."""
+        name = dotted(func)
+        if not name or name.count(".") > 1:
+            return None
+        root = name.split(".")[0]
+        while scope is not self.module:
+            if not scope or root in scope.bindings:
+                return None
+            scope = scope.parent
+        if len(self.module.bindings.get(root, ())) != 1:
+            return None
+        if isinstance(func, ast.Attribute):
+            cls = self.constructors.get(root)
+            if cls:
+                link = self.method_reference(cls, func, "classmethod", "qualified-async-method")
+                if link and link["definition"]["functionKind"] == "AsyncFunctionDef":
+                    return link
+        else:
+            definition = self.definitions[self.module].get(root)
+            if (isinstance(definition, ast.AsyncFunctionDef) and not definition.decorator_list
+                    and definition.lineno > func.lineno):
+                key = usage.digest(f"{self.file}|{definition.lineno}|{definition.col_offset}|AsyncFunctionDef")
+                if key in self.owners:
+                    return {"status": "local-definition", "reason": "later-async-function",
+                            "definition": {"ownerId": key}}
+        return None
+
     def constructed_method(self, call, scope, name, owner):
         """A prior unique local assignment from a plain module-level class."""
         assignment = self.assignments[scope].get(name)

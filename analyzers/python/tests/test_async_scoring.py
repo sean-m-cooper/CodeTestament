@@ -52,6 +52,30 @@ class AsyncScoringTests(unittest.TestCase):
                 counts = result["summary"]["observationPathsByClassification"]
                 self.assertEqual(counts.get("excluded-execution-context", 0), int(matched))
 
+    def test_additional_targets_respect_shadowing_decorators_and_mutation(self):
+        for source in [
+            "async def run(anext): await anext()",
+            "async def run(values): [anext() for anext in values]",
+            "async def run(items): items.append(1)",
+            "async def run():\n    items = []\n    items = other\n    items.append(1)",
+            "async def run():\n    items.append(1)\n    items = []",
+            "async def run():\n    items = []\n    items.append = other\n    items.append(1)",
+            "async def run(set): set().add(1)",
+            "async def run(): await other()\n@decorate\nasync def other(): pass",
+            "async def run(other): await other()\nasync def other(): pass",
+            "async def run(): await other()\nasync def other(): pass\nother = target",
+            "async def run(): await C.work()\nclass C:\n    async def work(self): pass",
+            "async def run(C): await C.work()\nclass C:\n    @staticmethod\n    async def work(): pass",
+            "async def run(): await C.work()\nclass C:\n    @classmethod\n    async def work(cls): pass\nC.work = other",
+        ]:
+            with self.subTest(source=source):
+                self.path.write_text(source)
+                result = scoring.helpers.analyze(self.root)
+                self.assertEqual(result["status"], "complete", result["diagnostics"])
+                traces = next(row["traces"] for row in result["functions"] if row["member"] == "run")
+                self.assertTrue(traces)
+                self.assertEqual({t["status"] for t in traces}, {"unresolved"})
+
     def test_exact_ladder_boundaries_and_invalid_populations(self):
         cases = [(0, 0, None), (0, 1, 10), (1, 101, 10), (1, 100, 9), (1, 51, 9),
                  (1, 50, 8), (1, 21, 8), (1, 20, 6), (1, 10, 6), (11, 100, 4),

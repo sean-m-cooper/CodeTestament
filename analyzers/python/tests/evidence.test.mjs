@@ -1917,3 +1917,40 @@ test('relative worker dispatch keeps eager argument evaluation and separates cal
   call.binding.syntax = 'pool.fake';
   assert.throws(() => validateEvidence(evidence), /relative worker dispatch/);
 });
+
+test('additional async targets retain source identity and stay separate from blocking findings', t => {
+  const f = fixture(t);
+  f.write('worker.py', `
+import time
+async def run(values):
+    items: list = []
+    items.append(time.sleep(1))
+    b"".join(items)
+    await anext(values)
+    await Backend.checkpoint()
+    await later()
+class Backend:
+    @classmethod
+    async def checkpoint(cls):
+        time.sleep(2)
+async def later():
+    pass
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const traces = e => e.dimensions.performanceAsync.helperReview.functions.find(r => r.member === 'run').traces;
+  assert.deepEqual(traces(evidence).map(t => t.reason), ['local-value-method', 'catalogue-import-spelling',
+    'literal-method', 'builtin-name', 'qualified-async-method', 'later-async-function']);
+  assert.equal(evidence.dimensions.performanceAsync.asyncScoring.summary.affectedOwners, 2);
+  for (const change of [
+    rows => { rows[0].target = 'builtins.dict.get'; },
+    rows => { rows[2].target = 'builtins.list.join'; },
+    rows => { rows[3].target = 'builtins.aiter'; },
+    rows => { rows[4].targetOwnerId = rows[5].targetOwnerId; },
+    rows => { rows[5].reason = 'bounded-lexical-definition'; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(traces(copy));
+    assert.throws(() => validateEvidence(copy));
+  }
+});

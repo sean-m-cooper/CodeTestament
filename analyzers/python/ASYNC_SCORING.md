@@ -8,6 +8,15 @@ when the selected package and worker delegation match. Keep callback
 references separate from eager argument calls. A dispatch match cannot
 establish that a worker ran or that the callback was safe.
 
+The helper review marks selected unshadowed built-ins, literal methods
+and methods on uniquely assigned local values as `identified-call`.
+The underlying lexical call review stays intact. These targets may
+invoke application code, including iterator and conversion hooks.
+A class-qualified async class method or static method and a later
+module-level async function can link to a selected declaration in the
+same file. Its body keeps its own score. Decorators other than a recognized
+method descriptor, rebinding and ambiguous receivers prevent those links.
+
 ## Python 0.23.0 relative imports
 
 Follow one explicit module-level relative import to an undecorated function
