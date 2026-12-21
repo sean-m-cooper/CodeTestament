@@ -77,11 +77,28 @@ function uncertainty(reason: string) {
   return "ambiguous-binding";
 }
 
+function resolutionSummary(rows: HelperOwner[], owners: Map<string, PythonAsyncUsage["functions"][number]>, traces: Trace[], unknown: Trace[]) {
+  const eager = unknown.filter(t => t.executionContext === "async-body");
+  const direct = rows.flatMap(row => owners.get(row.id)!.measurement!.calls)
+    .filter(c => c.executionContext === "async-body" && c.category === "offload-call");
+  return {
+    bodiesWithoutUnresolvedEagerPaths: rows.length - new Set(eager.map(t => t.path[0].ownerId)).size,
+    unresolvedEagerPaths: eager.length,
+    distinctUnresolvedEagerSourceCalls: new Set(eager.map(t => t.path.at(-1)!.callId)).size,
+    unresolvedPathsByContext: histogram(unknown.map(t => t.executionContext)),
+    directEagerThreadDispatchCalls: direct.length,
+    relativeWorkerDispatchCalls: direct.filter(c => c.binding.reason === "relative-worker-dispatch").length,
+    identifiedEagerPathsByReason: histogram(traces.filter(t => t.executionContext === "async-body" &&
+      ["identified-call", "async-owner-link", "local-helper-link"].includes(t.status)).map(t => t.reason))
+  };
+}
+
 function helperCounts(rows: HelperOwner[], features: AsyncFeatures, roots: Set<string>, owners: Map<string, PythonAsyncUsage["functions"][number]>) {
   const { receivers } = features;
   const traces = rows.flatMap(row => row.traces), candidates = traces.filter(row => row.status === "blocking-candidate");
   const unknown = traces.filter(t => t.status === "unresolved");
   return { ...(features.inherited ? {
+      ...(features.resolution ? { resolution: resolutionSummary(rows, owners, traces, unknown) } : {}),
       otherEagerImportsByScope: histogram(rows.flatMap(row => owners.get(row.id)!.measurement!.calls
         .filter(c => c.category === "other-import-call" && c.executionContext === "async-body")
         .map(c => roots.has(c.binding.target!.split(".")[0]) ? "selected-root" : "outside-selected-roots"))),

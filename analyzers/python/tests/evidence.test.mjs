@@ -1911,6 +1911,7 @@ test('relative worker dispatch keeps eager argument evaluation and separates cal
   const d = evidence.dimensions.performanceAsync;
   const call = d.review.functions.find(r => r.member === 'run').measurement.calls[0];
   assert.equal(call.binding.reason, 'relative-worker-dispatch');
+  assert.equal(d.helperReview.summary.populations.production.resolution.relativeWorkerDispatchCalls, 1);
   assert.equal(call.category, 'offload-call');
   assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
     { 'excluded-execution-context': 1, 'scored-signal': 1 });
@@ -1953,4 +1954,35 @@ async def later():
     change(traces(copy));
     assert.throws(() => validateEvidence(copy));
   }
+});
+
+test('resolution distinguishes shared source calls, owner paths and deferred contexts', t => {
+  const f = fixture(t);
+  f.write('work.py', `
+import asyncio
+def shared(value):
+    value.run()
+async def first(value):
+    shared(value)
+    shared(value)
+async def second(value):
+    shared(value)
+async def third(value):
+    await asyncio.to_thread(value.process)
+    return (value.convert(x) for x in value)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  const p = d.helperReview.summary.populations.production;
+  assert.equal(p.asyncFunctions, 3);
+  assert.deepEqual(p.resolution, {
+    bodiesWithoutUnresolvedEagerPaths: 1, unresolvedEagerPaths: 3, distinctUnresolvedEagerSourceCalls: 1,
+    unresolvedPathsByContext: { 'async-body': 3, 'thread-helper-callback': 1, 'deferred-generator-body': 1 },
+    directEagerThreadDispatchCalls: 1, relativeWorkerDispatchCalls: 0,
+    identifiedEagerPathsByReason: { 'bounded-lexical-definition': 3 }
+  });
+  assert.equal(d.score, 10);
+  p.resolution.distinctUnresolvedEagerSourceCalls++;
+  assert.throws(() => validateEvidence(evidence), /helper summary mismatch/);
 });

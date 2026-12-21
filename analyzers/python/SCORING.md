@@ -31,6 +31,12 @@ Historical 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.19.0, 0.20.0, 0.21.0, 0.22.0 and 0.
 
 ## Async helper applicability
 
+From 0.24.0 the [async review](ASYNC_SCORING.md) recognizes bounded
+AnyIO worker dispatch, additional built-ins and explicit local async
+declarations. It separates distinct source calls from unresolved paths
+and reports bodies without an unresolved eager path. The score still
+uses the rate of eligible bodies with a scored blocking signal.
+
 From 0.19.0 the bounded helper search includes direct `self.method()` calls
 to a unique undecorated synchronous method declared in the same class.
 This includes methods declared later in the class. The existing depth limit,

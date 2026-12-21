@@ -268,6 +268,24 @@ def selected_roots(records):
     return roots
 
 
+def resolution_summary(items, originals, traces, unknown):
+    eager = [t for t in unknown if t["executionContext"] == "async-body"]
+    affected = {t["path"][0]["ownerId"] for t in eager}
+    direct = [call for row in items for call in originals[row["id"]]["measurement"]["calls"]
+              if call["executionContext"] == "async-body" and call["category"] == "offload-call"]
+    return {
+        "bodiesWithoutUnresolvedEagerPaths": len(items) - len(affected),
+        "unresolvedEagerPaths": len(eager),
+        "distinctUnresolvedEagerSourceCalls": len({t["path"][-1]["callId"] for t in eager}),
+        "unresolvedPathsByContext": dict(sorted(Counter(t["executionContext"] for t in unknown).items())),
+        "directEagerThreadDispatchCalls": len(direct),
+        "relativeWorkerDispatchCalls": sum(c["binding"]["reason"] == "relative-worker-dispatch" for c in direct),
+        "identifiedEagerPathsByReason": dict(sorted(Counter(t["reason"] for t in traces
+            if t["executionContext"] == "async-body" and t["status"] in
+            {"identified-call", "async-owner-link", "local-helper-link"}).items())),
+    }
+
+
 def summarize(rows, originals, records):
     roots = selected_roots(records)
     def counts(items):
@@ -278,6 +296,7 @@ def summarize(rows, originals, records):
                           for row in items for c in originals[row["id"]]["measurement"]["calls"]
                           if c["category"] == "other-import-call" and c["executionContext"] == "async-body")
         return {"asyncFunctions": len(items),
+            "resolution": resolution_summary(items, originals, traces, unknown),
             "otherEagerImportsByScope": dict(sorted(imports.items())),
             "relativeFunctionLinks": sum(t["reason"] == "relative-function" for t in traces),
             "inheritedMethodLinks": sum(t["reason"] == "inherited-method" for t in traces),

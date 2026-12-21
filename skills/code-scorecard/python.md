@@ -18,6 +18,19 @@ when the selected package and worker delegation match. Keep callback
 references separate from eager argument calls. A dispatch match cannot
 establish that a worker ran or that the callback was safe.
 
+For production, use `performanceAsync.helperReview.summary.populations.production.resolution`.
+Show `bodiesWithoutUnresolvedEagerPaths` out of `asyncFunctions` beside
+the affected count. Show `unresolvedEagerPaths` and
+`distinctUnresolvedEagerSourceCalls` together. Multiple paths may end
+at one shared source call. When production async bodies are absent,
+report the dimension as unavailable.
+
+Use `unresolvedPathsByContext` to separate callbacks and deferred generators.
+`relativeWorkerDispatchCalls` is a subset of `directEagerThreadDispatchCalls`.
+`identifiedEagerPathsByReason` groups links and built-in identifications.
+An identified target may call user code. These counts describe the analyzer's
+scope and provide no runtime guarantee or extra points.
+
 ## Python 0.23.0 relative imports
 
 Start a fresh baseline for `python-scoped-nine-v8`. Report

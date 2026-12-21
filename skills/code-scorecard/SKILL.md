@@ -99,6 +99,8 @@ For Cargo.toml crates/workspaces, read [Rust setup, scoring and reporting](rust.
 
 Read [python.md](python.md) and check the actual producer version before reporting. Use only validated dimensions with `status: scored`. Show the number scored out of nine beside the mean. Respect documented choices and do not invent Python CMAI codes.
 
+**Python 0.24.0** show how many eligible async bodies have no unresolved eager paths. Report unresolved paths and distinct source calls separately. Keep callback uncertainty visible even when the dispatcher is known.
+
 **Python 0.18.0 through 0.24.0** report direct and delegated checks separately. Include the assessed, conditional, skipped and placeholder counts. A high static Testing score cannot establish broad coverage or successful execution.
 
 **Python 0.17.0 through 0.24.0** require assessable calls for Security and runtime source, lock or advisory checks for Dependency Management. Report the assessed and unresolved counts. A skipped dimension contributes nothing to the mean. Only report advisory observations from the supplied dated snapshot.

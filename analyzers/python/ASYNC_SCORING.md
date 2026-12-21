@@ -17,6 +17,19 @@ module-level async function can link to a selected declaration in the
 same file. Its body keeps its own score. Decorators other than a recognized
 method descriptor, rebinding and ambiguous receivers prevent those links.
 
+### Reading uncertainty
+
+Use `helperReview.summary.populations.production.resolution`. Count each
+async body once for `bodiesWithoutUnresolvedEagerPaths`. Count all eager
+unknown paths and deduplicate their final call IDs for distinct source
+calls. A shared helper can produce many paths to a single call. The
+context histogram includes unresolved callback references and deferred
+generator bodies separately. Direct worker calls count only dispatch
+syntax in the measured body. The identified-path histogram counts
+declaration links and the additional built-in targets, including links
+inside synchronous helpers. It excludes ordinary lexical import matches.
+No count implies runtime coverage or adds a scoring adjustment.
+
 ## Python 0.23.0 relative imports
 
 Follow one explicit module-level relative import to an undecorated function
