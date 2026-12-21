@@ -50,11 +50,12 @@ def collect(root, facts, base):
     owners = {row["id"]: row for row in facts["functions"]}
     prior = {row["id"]: row for row in base["functions"]}
     rows = []
+    package = usage.dispatcher_package(root, facts)
     for record in facts["selection"]["files"]:
         if record["disposition"] != "analyzed":
             continue
         tree = ast.parse(usage.read_verified(root, record), filename=record["file"])
-        bindings = usage.Bindings(tree)
+        bindings = usage.Bindings(tree, record["file"], package)
         provenance = Provenance(bindings, owners, record["file"])
         for node in bindings.scopes:
             if not isinstance(node, usage.source_facts.OWNERS):

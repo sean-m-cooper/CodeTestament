@@ -31,8 +31,84 @@ BLOCKING.update(f"{module}.{name}" for module, names in FILESYSTEM.items() for n
 BUILTINS = set("len isinstance issubclass str int bool float bytes bytearray dict list set tuple frozenset range enumerate zip sorted reversed iter next getattr hasattr callable type super id object max min sum any all repr abs round Exception RuntimeError ValueError TypeError KeyError AttributeError AssertionError NotImplementedError StopIteration StopAsyncIteration OSError FileNotFoundError".split()) | {"open"}
 
 
+def dispatcher_package(root, facts):
+    """Recognize the selected AnyIO worker implementation without importing it."""
+    files = {row["file"]: row for row in facts["selection"]["files"] if row["disposition"] == "analyzed"}
+    packages = [p for p in ("anyio", "src/anyio") if f"{p}/to_thread.py" in files]
+    if len(packages) != 1:
+        return None
+    package, = packages
+    init = files.get(f"{package}/__init__.py")
+    if not init or f"{package}/to_thread/__init__.py" in files:
+        return None
+    tree = ast.parse(read_verified(root, init))
+    namespace = LexicalBindings(tree)
+    # The lazy initializer may include a conditional self re-export.
+    statements = [*tree.body, *(child for n in tree.body if isinstance(n, ast.If) for child in n.body)]
+    exports = [alias for stmt in statements if isinstance(stmt, ast.ImportFrom)
+               and stmt.level == 1 and stmt.module is None for alias in stmt.names
+               if alias.name == "to_thread" and alias.asname in {None, "to_thread"}]
+    names = namespace.scopes[tree].bindings
+    if (namespace.dynamic or "to_thread" in namespace.redirected or "__getattr__" in names
+            or len(names.get("to_thread", ())) != len(exports) or len(exports) > 1
+            or any(attr.attr == "run_sync" for scope in namespace.scopes.values() for attr in scope.mutations)):
+        return None
+    module = ast.parse(read_verified(root, files[f"{package}/to_thread.py"]))
+    bindings = LexicalBindings(module)
+    if (bindings.dynamic or "run_sync" in bindings.redirected
+            or len(bindings.scopes[module].bindings.get("run_sync", ())) != 1):
+        return None
+    backend = any(isinstance(n, ast.ImportFrom) and n.level == 1 and n.module == "_core._eventloop"
+                  and any(a.name == "get_async_backend" and not a.asname for a in n.names) for n in module.body)
+    if not backend or len(bindings.scopes[module].bindings["get_async_backend"]) != 1:
+        return None
+    worker = next((n for n in module.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "run_sync"), None)
+    if (not worker or worker.decorator_list or worker.args.posonlyargs or not worker.args.args
+            or "get_async_backend" in bindings.scopes[worker].bindings or "get_async_backend" in bindings.redirected):
+        return None
+    last = worker.body[-1]
+    if not isinstance(last, ast.Return) or not isinstance(last.value, ast.Await):
+        return None
+    call = last.value.value
+    callback = worker.args.args[0].arg
+    if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "run_sync_in_worker_thread" and isinstance(call.func.value, ast.Call)
+            and dotted(call.func.value.func) == "get_async_backend" and call.args
+            and dotted(call.args[0]) == callback and len(bindings.scopes[worker].bindings[callback]) == 1
+            and sum(isinstance(n, ast.Name) and n.id == callback for n in ast.walk(worker)) == 1):
+        return package
+    return None
+
+
 class Bindings(LexicalBindings):
     """Distinct bare imports of a package and its submodules bind the same root."""
+    def __init__(self, tree, file="", package=None):
+        super().__init__(tree)
+        self.dispatchers = {}
+        if not package or not file.startswith(package + "/") or self.dynamic:
+            return
+        module = self.scopes[tree]
+        level = file[len(package):].count("/")
+        if any(attr.attr == "run_sync" for s in self.scopes.values() for attr in s.mutations):
+            return
+        for stmt in module.direct:
+            if not isinstance(stmt, ast.ImportFrom) or stmt.level != level or stmt.module:
+                continue
+            for alias in stmt.names:
+                name = alias.asname or alias.name
+                if alias.name == "to_thread" and len(module.bindings[name]) == 1:
+                    self.dispatchers[name] = stmt.lineno
+
+    def relative_dispatch(self, node, scope):
+        if not isinstance(node, ast.Attribute) or node.attr != "run_sync" or not isinstance(node.value, ast.Name):
+            return False
+        name = node.value.id
+        if name not in self.dispatchers or node.lineno <= self.dispatchers[name]:
+            return False
+        while scope and name not in scope.bindings:
+            scope = scope.parent
+        return scope is not None and isinstance(scope.node, ast.Module) and "anyio" not in self.mutated_modules
+
     def reflective_veto(self, node, scope):
         # Only recover direct dispatch imports when reflection writes solely to
         # function-local objects. Never infer a module attribute or method here.
@@ -111,6 +187,10 @@ class Calls:
 
     def callee(self, node, shadowed):
         binding = self.resolve(node, shadowed)
+        if (binding["reason"] == "non-import-or-ambiguous-binding"
+                and self.bindings.relative_dispatch(node, self.scope)):
+            return {**binding, "target": "anyio.to_thread.run_sync",
+                    "status": "import-matched", "reason": "relative-worker-dispatch"}
         if (binding["reason"] == "no-lexical-import" and binding["syntax"] in BUILTINS
                 and "builtins" not in self.bindings.mutated_modules):
             return {**binding, "target": "builtins." + binding["syntax"],
@@ -221,12 +301,13 @@ def collect(root, facts):
     by_file = defaultdict(dict)
     for function in facts["functions"]:
         by_file[function["file"]][function["id"]] = function
+    package = dispatcher_package(root, facts)
     rows, call_count = [], 0
     for record in facts["selection"]["files"]:
         if record["disposition"] != "analyzed":
             continue
         tree = ast.parse(read_verified(root, record), filename=record["file"])
-        bindings = Bindings(tree)
+        bindings = Bindings(tree, record["file"], package)
         for node in bindings.scopes:
             if not isinstance(node, source_facts.OWNERS):
                 continue

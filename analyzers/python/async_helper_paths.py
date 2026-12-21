@@ -24,9 +24,9 @@ def partial_callback(value):
 
 
 class FilePaths:
-    def __init__(self, tree, owners, file, budget, inheritance=None):
+    def __init__(self, tree, owners, file, budget, inheritance=None, package=None):
         self.inheritance = inheritance
-        self.bindings = usage.Bindings(tree)
+        self.bindings = usage.Bindings(tree, file, package)
         self.owners, self.file, self.budget = owners, file, budget
         self.provenance = Adapters(self.bindings, owners, file)
         self.nodes, self.cache = {}, {}
@@ -239,9 +239,11 @@ def review(target, facts, base):
         rows, budget = [], [0]
         records = {row["file"]: row for row in facts["selection"]["files"] if row["disposition"] == "analyzed"}
 
+        package = usage.dispatcher_package(root, facts)
+
         def load(file):
             tree = ast.parse(usage.read_verified(root, records[file]))
-            return FilePaths(tree, owners, file, budget, inheritance)
+            return FilePaths(tree, owners, file, budget, inheritance, package)
 
         inheritance = Inheritance(records, load)
         for file in records:

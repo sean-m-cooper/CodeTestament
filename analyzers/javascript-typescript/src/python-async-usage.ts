@@ -50,7 +50,7 @@ const nonempty = (value: unknown): value is string => typeof value === "string" 
 const pathSyntax = (value: unknown): value is string => nonempty(value) && value.split(".").every(part => part.trim() === part && part.length > 0 && !/[\s()\[\]]/u.test(part));
 const histogram = (items: string[]) => Object.fromEntries([...new Set(items)].sort().map(key => [key, items.filter(value => value === key).length]));
 
-function binding(value: Binding, wrapped = false, files = false) {
+function binding(value: Binding, wrapped = false, files = false, worker = false) {
   keys(value, ["syntax", "target", "status", "reason"]);
   requireValue(value.syntax === null || pathSyntax(value.syntax), "invalid callee spelling");
   if (files && !wrapped && value.status === "builtin") {
@@ -62,6 +62,11 @@ function binding(value: Binding, wrapped = false, files = false) {
         value.syntax.split(".").length === 2 && value.syntax.split(".")[1] === value.target.split(".")[2]), "invalid Path call");
   } else if (value.status === "import-matched") {
     requireValue(pathSyntax(value.target) && value.syntax !== null, "matched import must have a target and spelling");
+    if (worker && !wrapped && value.reason === "relative-worker-dispatch") {
+      requireValue(value.target === "anyio.to_thread.run_sync" && value.syntax.split(".").length === 2 &&
+        value.syntax.endsWith(".run_sync"), "invalid relative worker dispatch");
+      return;
+    }
     requireValue(value.reason === (wrapped ? "immediate-import-matched-wrapper-syntax" : "import-spelling-only"), "invalid match reason");
   } else {
     requireValue(!wrapped && value.status === "unresolved" && value.target === null && unresolved.includes(value.reason), "invalid unresolved binding");
@@ -96,7 +101,7 @@ function counts(rows: Owner[]) {
       call.category === "blocking-call-candidate" && call.executionContext === "async-body")).length : null };
 }
 
-function callEvidence(call: Call, row: Owner, used: Set<string>, files: boolean) {
+function callEvidence(call: Call, row: Owner, used: Set<string>, files: boolean, worker: boolean) {
   keys(call, ["id", "line", "column", "endLine", "endColumn", "executionContext", "category", "binding", "directlyAwaited", "callback", "disposition"]);
   requireValue([call.line, call.column, call.endLine, call.endColumn].every(integer) && call.line >= row.line && call.endLine <= row.endLine &&
     (call.endLine > call.line || call.endLine === call.line && call.endColumn > call.column), "invalid call extent");
@@ -105,7 +110,7 @@ function callEvidence(call: Call, row: Owner, used: Set<string>, files: boolean)
   used.add(call.id);
   requireValue(["async-body", "deferred-generator-body"].includes(call.executionContext) && typeof call.directlyAwaited === "boolean" && call.disposition === "review-only", "call context/disposition mismatch");
   const wrapped = call.category === "offload-wrapped-invocation";
-  binding(call.binding, wrapped, files);
+  binding(call.binding, wrapped, files, worker);
   const target = call.binding.target;
   const category = target === null ? "unresolved-call" : blockingCatalogue(files).includes(target) ? "blocking-call-candidate" :
     call.binding.status === "builtin" ? "other-builtin-call" :
@@ -125,7 +130,7 @@ function callEvidence(call: Call, row: Owner, used: Set<string>, files: boolean)
 }
 
 /** Validate identity, catalogue coherence and accounting, not runtime resolution or independent AST semantics. */
-export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: Evidence["subject"], ids: { runId: string; auditId: string }, decomposition: PythonDecomposition, filesEnabled = false): asserts value is PythonAsyncUsage {
+export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: Evidence["subject"], ids: { runId: string; auditId: string }, decomposition: PythonDecomposition, filesEnabled = false, resolution = false): asserts value is PythonAsyncUsage {
   keys(value, ["schemaVersion", "artifactKind", "producer", "generatedAtUtc", "runId", "auditId", "policy", "configuration", "configurationFingerprint", "subject", "sourceFactsProducer", "sourceFactsPolicy", "selection", "status", "diagnostics", "scope", "functions", "summary"]);
   const report = value as PythonAsyncUsage;
   requireValue(report.schemaVersion === 1 && report.artifactKind === "experimental-python-async-usage-review" && report.policy === asyncUsagePolicy &&
@@ -151,6 +156,11 @@ export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: 
   const owners = new Map(facts.functions.map(row => [row.id, row]));
   const bodies = new Map(decomposition.functions.map(row => [row.id, row]));
   const files = new Map(facts.selection!.files.map(row => [row.file, row]));
+  const candidates = ["src/anyio/", "anyio/"].filter(p => files.get(p + "to_thread.py")?.disposition === "analyzed");
+  const [prefix] = candidates;
+  const workerPrefix = candidates.length === 1 && files.get(prefix + "__init__.py")?.disposition === "analyzed" &&
+    files.get(prefix + "to_thread/__init__.py")?.disposition !== "analyzed" && report.functions.some(f =>
+      f.file === prefix + "to_thread.py" && f.member === "run_sync" && f.functionKind === "AsyncFunctionDef") ? prefix : undefined;
   const used = new Set<string>(), calls = new Set<string>();
   for (const row of report.functions) {
     keys(row, ["id", "file", "member", "line", "population", "sourceSha256", "endLine", "functionKind", "disposition", "status", "reason", "measurement"]);
@@ -169,7 +179,8 @@ export function validateAsyncUsage(value: unknown, facts: SourceFacts, subject: 
     requireValue(["coroutine", "async-generator"].includes(measurement.kind) && Array.isArray(measurement.calls), "invalid async measurement");
     requireValue(measurement.awaitExpressions !== null && typeof measurement.awaitExpressions === "object" && !Array.isArray(measurement.awaitExpressions), "await histogram required");
     for (const [key, count] of Object.entries(measurement.awaitExpressions)) requireValue(["async-body", "deferred-generator-body"].includes(key) && integer(count) && count > 0, "invalid await count");
-    for (const call of measurement.calls) callEvidence(call, row, calls, filesEnabled);
+    const worker = resolution && workerPrefix !== undefined && row.file.startsWith(workerPrefix);
+    for (const call of measurement.calls) callEvidence(call, row, calls, filesEnabled, worker);
     for (const context of ["async-body", "deferred-generator-body"]) requireValue(measurement.calls.filter(call => call.executionContext === context && call.directlyAwaited).length <= (measurement.awaitExpressions[context] ?? 0), "direct-await accounting mismatch");
     requireValue(calls.size <= 100000, "call budget exceeded");
   }

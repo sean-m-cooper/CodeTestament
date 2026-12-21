@@ -57,8 +57,8 @@ The plugin's `0.5.2` version is independent of analyzer versions. The compatibil
 manifest selects published `CodeTestament.Scorecard@2.5.1` for .NET,
 `codetestament@0.8.0` for JS/TS, Python and Rust. Clean-cache registry tests verify these defaults
 without local archives; existing supported exact repository pins remain honored. See [bootstrap](../skills/code-scorecard/bootstrap.md).
-Published Python 0.15.0 scores at most two dimensions. The local 0.9.7 archive adds
-[Python 0.23.0 and nine scoped dimensions](../analyzers/python/SCORING.md).
+Published Python 0.15.0 scores at most two dimensions. The local 0.9.8 archive adds
+[Python 0.24.0 and nine scoped dimensions](../analyzers/python/SCORING.md).
 
 Make skill changes here. Run `node scripts/verify-scorecard-plugin.mjs` after
 staging new skill files: it exports only tracked plugin files to an isolated

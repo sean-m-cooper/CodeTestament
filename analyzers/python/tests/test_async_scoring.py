@@ -24,6 +24,34 @@ class AsyncScoringTests(unittest.TestCase):
         self.assertEqual(result["status"], "complete", result["diagnostics"])
         return result
 
+    def test_relative_worker_requires_selected_implementation_and_unique_unmodified_import(self):
+        package = self.root / "anyio"
+        package.mkdir()
+        init = package / "__init__.py"
+        init.write_text("")
+        worker = package / "to_thread.py"
+        good = "from ._core._eventloop import get_async_backend\nasync def run_sync(func, *args):\n    return await get_async_backend().run_sync_in_worker_thread(func, args)\n"
+        self.path = package / "use.py"
+        use = "from . import to_thread\nimport time\nasync def run(): await to_thread.run_sync(time.sleep, 1)\n"
+        for source, implementation, initializer, matched in [
+            (use, good, "", True),
+            (use.replace("run()", "run(to_thread)"), good, "", False),
+            (use.replace("from .", "from .."), good, "", False),
+            (use + "to_thread.run_sync = other\n", good, "", False),
+            (use + "to_thread = other\n", good, "", False),
+            (use, good, "to_thread = other", False),
+            (use, good, "from . import *", False),
+            (use, good.replace("return await", "func()\n    return await"), "", False),
+            (use, good.replace("async def", "@decorate\nasync def"), "", False),
+            (use, "async def run_sync(func, *args): return func(*args)", "", False),
+        ]:
+            with self.subTest(source=source, implementation=implementation, initializer=initializer):
+                worker.write_text(implementation)
+                init.write_text(initializer)
+                result = self.analyze(source)
+                counts = result["summary"]["observationPathsByClassification"]
+                self.assertEqual(counts.get("excluded-execution-context", 0), int(matched))
+
     def test_exact_ladder_boundaries_and_invalid_populations(self):
         cases = [(0, 0, None), (0, 1, 10), (1, 101, 10), (1, 100, 9), (1, 51, 9),
                  (1, 50, 8), (1, 21, 8), (1, 20, 6), (1, 10, 6), (11, 100, 4),

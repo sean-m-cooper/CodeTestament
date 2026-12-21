@@ -155,10 +155,12 @@ def collect(root, facts, base):
     owners = {row["id"]: row for row in facts["functions"]}
     originals = {row["id"]: row for row in base["functions"]}
     rows = []
+    package = usage.dispatcher_package(root, facts)
     for record in facts["selection"]["files"]:
         if record["disposition"] != "analyzed":
             continue
-        bindings = usage.Bindings(ast.parse(usage.read_verified(root, record), filename=record["file"]))
+        tree = ast.parse(usage.read_verified(root, record), filename=record["file"])
+        bindings = usage.Bindings(tree, record["file"], package)
         adapters = Adapters(bindings, owners, record["file"])
         for node in bindings.scopes:
             key = usage.digest(f"{record['file']}|{getattr(node, 'lineno', 0)}|{getattr(node, 'col_offset', 0)}|{type(node).__name__}")

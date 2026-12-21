@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.23.0') {
+  if (evidence.tool.version === '0.24.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.23.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.24.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.23.0');
+  assert.equal(evidence.tool.version, '0.24.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.23.0');
+  assert.equal(evidence.tool.version, '0.24.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v8');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v9');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1899,4 +1899,21 @@ test('architecture preserves raw fan-out and counts local modules and outside ro
   assert.equal(local.scoringDecision.inputs.worst, 12);
   assert.equal(local.findings[0].observations.importScope.internalTargets.length, 12);
   assert.equal(local.findings[0].observations.importScope.outsideRoots.length, 0);
+});
+
+test('relative worker dispatch keeps eager argument evaluation and separates callbacks', t => {
+  const f = fixture(t);
+  f.write('src/anyio/__init__.py', 'if lazy:\n    from . import to_thread as to_thread\n');
+  f.write('src/anyio/to_thread.py', 'from ._core._eventloop import get_async_backend\nasync def run_sync(func, *args):\n    return await get_async_backend().run_sync_in_worker_thread(func, args)\n');
+  f.write('src/anyio/core/work.py', 'from .. import to_thread as pool\nimport time\nasync def run():\n    await pool.run_sync(time.sleep, time.sleep(1))\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  const call = d.review.functions.find(r => r.member === 'run').measurement.calls[0];
+  assert.equal(call.binding.reason, 'relative-worker-dispatch');
+  assert.equal(call.category, 'offload-call');
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'excluded-execution-context': 1, 'scored-signal': 1 });
+  call.binding.syntax = 'pool.fake';
+  assert.throws(() => validateEvidence(evidence), /relative worker dispatch/);
 });

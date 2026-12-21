@@ -1,5 +1,13 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.24.0 worker dispatch
+
+Start a fresh baseline for `python-scoped-nine-v9`. A relative import of
+AnyIO's own `to_thread` module can now produce `relative-worker-dispatch`
+when the selected package and worker delegation match. Keep callback
+references separate from eager argument calls. A dispatch match cannot
+establish that a worker ran or that the callback was safe.
+
 ## Python 0.23.0 relative imports
 
 Follow one explicit module-level relative import to an undecorated function
