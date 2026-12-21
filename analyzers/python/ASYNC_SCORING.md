@@ -16,6 +16,30 @@ inherited helper stays unresolved because a subclass could override it.
 Ambiguous modules, detected mutations, multiple bases and custom
 decorators also block inference. No target code is imported.
 
+### Reading uncertainty
+
+Use `performanceAsync.helperReview.summary.populations.production` for
+`inheritedMethodLinks`, `unresolvedPathsByKind` and the eager subset
+`unresolvedEagerPathsByKind`. Each unresolved path has one kind and a
+more specific reason. Following a synchronous helper can expose additional
+unknowns even when the original call now has a known target.
+
+| Kind | Interpretation |
+| --- | --- |
+| parameter-dispatch | The caller supplies the callable or receiver. |
+| dynamic-expression | A computed callable, callback expression or virtual dispatch needs more context. |
+| analysis-boundary | A depth, recursion, generator, decorator, selection or source-order guard stopped traversal. |
+| unresolved-local | A local value or member lacks a supported target. |
+| imported-reference | A callback has an import spelling outside the blocking catalogue. |
+| ambiguous-binding | A binding cannot be uniquely established or another conservative guard applies. |
+
+`otherEagerImportsByScope` separately counts direct eager `other-import-call`
+sites on the async bodies. Compare their top-level spelling with analyzed
+file and directory names, including the conventional `src/` layout.
+`outside-selected-roots` may include standard library, third-party and
+omitted project code. This is a scope hint only. No uncertainty bucket
+changes the score or establishes safe execution.
+
 ## Python 0.21.0 receiver resolution
 
 A direct lexical reference or a matching method on `self` or `cls` can

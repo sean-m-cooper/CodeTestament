@@ -1807,3 +1807,35 @@ class Child(Store):
     assert.throws(() => validateEvidence(copy));
   }
 });
+
+test('async uncertainty separates parameter dispatch, local, ambiguous and outside imports', t => {
+  const f = fixture(t);
+  f.write('src/store.py', 'def load(): pass\n');
+  f.write('src/work.py', `import store
+import vendor
+async def run(fn, client):
+    await fn()
+    client.read()
+    local = client
+    local.load()
+    x = client
+    x = fn
+    x.call()
+    store.load()
+    vendor.get()
+`);
+  const { evidence } = f.run();
+  const d = evidence.dimensions.performanceAsync;
+  const s = d.helperReview.summary.populations.production;
+  assert.deepEqual(s.otherEagerImportsByScope, {'selected-root': 1, 'outside-selected-roots': 1});
+  assert.deepEqual(s.unresolvedEagerPathsByKind, {'parameter-dispatch': 2, 'unresolved-local': 1, 'ambiguous-binding': 1});
+  assert.equal(d.asyncScoring.summary.affectedOwners, 0);
+  for (const change of [
+    h => { h.functions[0].traces[0].kind = 'analysis-boundary'; },
+    h => { h.summary.populations.production.otherEagerImportsByScope['selected-root']++; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(copy.dimensions.performanceAsync.helperReview);
+    assert.throws(() => validateEvidence(copy));
+  }
+});

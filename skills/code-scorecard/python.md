@@ -15,6 +15,12 @@ node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-
 Start a fresh baseline for `python-scoped-nine-v7`. For an inherited
 method, follow the import evidence and target owner across both files.
 Distinguish synchronous helper observations from links to async owners.
+Report `inheritedMethodLinks` and `unresolvedEagerPathsByKind` from
+`performanceAsync.helperReview.summary.populations.production` where available.
+Separate caller-supplied parameters and dynamic expressions from analyzer
+limits, ambiguous bindings and unresolved locals. Keep `otherEagerImportsByScope`
+separate. Imports outside selected roots may include the standard library
+or unselected project files. No unresolved category warrants a penalty.
 
 ## Python 0.21.0 receiver resolution
 

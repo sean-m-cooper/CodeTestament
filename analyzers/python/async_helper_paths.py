@@ -99,9 +99,10 @@ class FilePaths:
         name, *attributes = binding["syntax"].split(".")
         scope = self.bindings.scopes[self.nodes[key]]
         args = scope.node.args
-        if len(scope.bindings.get(name, ())) != 1 or not any(
-                arg.arg == name for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs]):
+        if len(scope.bindings.get(name, ())) != 1:
             return reason
+        if not any(arg.arg == name for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs]):
+            return "local-receiver" if attributes else reason
         if not attributes:
             return "parameter-callable"
         return "unresolved-member" if name in {"self", "cls"} else "parameter-receiver"
@@ -156,11 +157,46 @@ class FilePaths:
         return "thread-helper-callback" if mode == "async-body" else mode
 
 
-def summarize(rows):
+def uncertainty(reason):
+    if reason in {"parameter-receiver", "parameter-callable"}:
+        return "parameter-dispatch"
+    if reason in {"dynamic-callee-expression", "inherited-virtual-dispatch", "non-name-reference"}:
+        return "dynamic-expression"
+    if reason in {"helper-depth-limit", "recursive-or-repeated-owner", "generator-body-deferred",
+                  "definition-outside-selected-owners", "decorated-definition", "definition-not-before-reference"}:
+        return "analysis-boundary"
+    if reason in {"local-receiver", "unresolved-member", "not-a-direct-function-definition", "no-local-definition"}:
+        return "unresolved-local"
+    if reason == "import-spelling-only":
+        return "imported-reference"
+    return "ambiguous-binding"
+
+
+def selected_roots(records):
+    roots = set()
+    for file in records:
+        parts = file.split("/")
+        roots.add(parts[0].removesuffix(".py"))
+        if parts[0] == "src" and len(parts) > 1:
+            roots.add(parts[1].removesuffix(".py"))
+    return roots
+
+
+def summarize(rows, originals, records):
+    roots = selected_roots(records)
     def counts(items):
         traces = [trace for row in items for trace in row["traces"]]
         blocking = [trace for trace in traces if trace["status"] == "blocking-candidate"]
-        return {"asyncFunctions": len(items), "availability": "available" if items else "unavailable",
+        unknown = [t for t in traces if t["status"] == "unresolved"]
+        imports = Counter("selected-root" if c["binding"]["target"].split(".")[0] in roots else "outside-selected-roots"
+                          for row in items for c in originals[row["id"]]["measurement"]["calls"]
+                          if c["category"] == "other-import-call" and c["executionContext"] == "async-body")
+        return {"asyncFunctions": len(items),
+            "otherEagerImportsByScope": dict(sorted(imports.items())),
+            "inheritedMethodLinks": sum(t["reason"] == "inherited-method" for t in traces),
+            "unresolvedPathsByKind": dict(sorted(Counter(t["kind"] for t in unknown).items())),
+            "unresolvedEagerPathsByKind": dict(sorted(Counter(t["kind"] for t in unknown
+                if t["executionContext"] == "async-body").items())), "availability": "available" if items else "unavailable",
             "functionsWithDirectOrHelperCandidates": sum(any(trace["status"] == "blocking-candidate" and
                 trace["executionContext"] == "async-body" for trace in row["traces"]) for row in items) if items else None,
             "candidatePathsByContext": dict(sorted(Counter(trace["executionContext"] for trace in blocking).items())),
@@ -210,12 +246,15 @@ def review(target, facts, base):
                     raise ValueError("Original async calls changed during helper analysis.")
                 traces = []
                 paths.walk(key, [], "async-body", {key}, traces)
+                for trace in traces:
+                    if trace["status"] == "unresolved":
+                        trace["kind"] = uncertainty(trace["reason"])
                 row = {name: originals[key][name] for name in ("id", "file", "member", "line", "population", "sourceSha256")}
                 rows.append({**row, "traces": traces, "disposition": "review-only"})
         if {row["id"] for row in rows} != set(originals):
             raise ValueError("Async owners changed during helper analysis.")
         rows.sort(key=lambda row: (row["file"], row["line"], row["id"]))
-        report.update(status="complete", functions=rows, summary=summarize(rows))
+        report.update(status="complete", functions=rows, summary=summarize(rows, originals, records))
     except (OSError, SyntaxError, UnicodeError, ValueError, RecursionError, KeyError, TypeError) as error:
         report["diagnostics"].append({"code": "async-helper-analysis", "message": str(error)})
     return report

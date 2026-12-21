@@ -21,7 +21,7 @@ export const asyncLadder = [
 ];
 interface Step extends Extent { ownerId: string; callId: string; file: string; member: string }
 interface Inheritance { module: string; level: number; importLine: number; base: string; receiver: string }
-interface Trace { inheritance?: Inheritance; path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
+interface Trace { kind?: string; inheritance?: Inheritance; path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
 interface HelperOwner { id: string; file: string; member: string; line: number; population: string; sourceSha256: string; traces: Trace[]; disposition: string }
 export interface PythonAsyncHelpers extends Omit<PythonAsyncUsage, "functions"> { asyncRowsSha256: string; functions: HelperOwner[] }
 interface Documentation { file: string; callId: string; line: number; text: string }
@@ -66,9 +66,28 @@ function envelope(report: PythonAsyncHelpers | PythonAsyncScoring, base: PythonA
   return true;
 }
 
-function helperCounts(rows: HelperOwner[], receivers: boolean) {
+function uncertainty(reason: string) {
+  if (["parameter-receiver", "parameter-callable"].includes(reason)) return "parameter-dispatch";
+  if (["dynamic-callee-expression", "inherited-virtual-dispatch", "non-name-reference"].includes(reason)) return "dynamic-expression";
+  if (["helper-depth-limit", "recursive-or-repeated-owner", "generator-body-deferred",
+    "definition-outside-selected-owners", "decorated-definition", "definition-not-before-reference"].includes(reason)) return "analysis-boundary";
+  if (["local-receiver", "unresolved-member", "not-a-direct-function-definition", "no-local-definition"].includes(reason)) return "unresolved-local";
+  if (reason === "import-spelling-only") return "imported-reference";
+  return "ambiguous-binding";
+}
+
+function helperCounts(rows: HelperOwner[], features: AsyncFeatures, roots: Set<string>, owners: Map<string, PythonAsyncUsage["functions"][number]>) {
+  const { receivers } = features;
   const traces = rows.flatMap(row => row.traces), candidates = traces.filter(row => row.status === "blocking-candidate");
-  return { asyncFunctions: rows.length, availability: rows.length ? "available" : "unavailable",
+  const unknown = traces.filter(t => t.status === "unresolved");
+  return { ...(features.inherited ? {
+      otherEagerImportsByScope: histogram(rows.flatMap(row => owners.get(row.id)!.measurement!.calls
+        .filter(c => c.category === "other-import-call" && c.executionContext === "async-body")
+        .map(c => roots.has(c.binding.target!.split(".")[0]) ? "selected-root" : "outside-selected-roots"))),
+      inheritedMethodLinks: traces.filter(t => t.reason === "inherited-method").length,
+      unresolvedPathsByKind: histogram(unknown.map(t => t.kind!)),
+      unresolvedEagerPathsByKind: histogram(unknown.filter(t => t.executionContext === "async-body").map(t => t.kind!))
+    } : {}), asyncFunctions: rows.length, availability: rows.length ? "available" : "unavailable",
     functionsWithDirectOrHelperCandidates: rows.length ? rows.filter(row => row.traces.some(trace => trace.status === "blocking-candidate" && trace.executionContext === "async-body")).length : null,
     candidatePathsByContext: histogram(candidates.map(trace => trace.executionContext)),
     unresolvedPathsByReason: histogram(traces.filter(trace => trace.status === "unresolved").map(trace => trace.reason)),
@@ -97,7 +116,9 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
   const { methods, files, receivers } = features;
   const asyncLink = receivers && trace.status === "async-owner-link";
   const inherited = features.inherited && trace.reason === "inherited-method";
-  keys(trace, ["path", "executionContext", "status", "reason", "target", ...(inherited ? ["inheritance"] : []), ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
+  const classified = features.inherited && trace.status === "unresolved";
+  if (classified) check(trace.kind === uncertainty(trace.reason), "unknown path classification mismatch");
+  keys(trace, [...(classified ? ["kind"] : []), "path", "executionContext", "status", "reason", "target", ...(inherited ? ["inheritance"] : []), ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
   check(contexts.includes(trace.executionContext) && nonempty(trace.reason), "invalid execution context/reason");
   check(Array.isArray(trace.path) && trace.path.length > 0 && trace.path.length <= 4, "helper depth exceeded");
   const used = new Set<string>();
@@ -134,7 +155,6 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
 
 /** Validate provenance, path/source identities and accounting; this is not independent AST replay. */
 export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, context: PythonAsyncContext, adapters: PythonAsyncAdapters, features: AsyncFeatures): asserts value is PythonAsyncHelpers {
-  const { receivers } = features;
   keys(value, [...commonKeys, "asyncRowsSha256"]);
   const report = value as PythonAsyncHelpers;
   check(report.asyncRowsSha256 === fingerprint(base.functions), "async rows hash mismatch");
@@ -197,8 +217,15 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
     else if (call.category === "unresolved-call")
       check(row.traces.some(trace => trace.path.length === 1 && trace.path[0].callId === call.id), "missing unresolved or linked root call");
   }
-  const expected = { ...helperCounts(report.functions, receivers), populations: Object.fromEntries([...new Set(report.functions.map(row => row.population))].sort()
-    .map(population => [population, helperCounts(report.functions.filter(row => row.population === population), receivers)])) };
+  const roots = new Set<string>();
+  for (const entry of base.selection?.files ?? []) {
+    if (entry.disposition !== "analyzed") continue;
+    const [first, second] = entry.file.split("/");
+    roots.add(first.replace(/\.py$/, ""));
+    if (first === "src" && second) roots.add(second.replace(/\.py$/, ""));
+  }
+  const expected = { ...helperCounts(report.functions, features, roots, owners), populations: Object.fromEntries([...new Set(report.functions.map(row => row.population))].sort()
+    .map(population => [population, helperCounts(report.functions.filter(row => row.population === population), features, roots, owners)])) };
   same(report.summary, expected, "helper summary mismatch");
 }
 
