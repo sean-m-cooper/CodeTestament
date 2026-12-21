@@ -9,8 +9,8 @@ type Call = NonNullable<Owner["measurement"]>["calls"][number];
 export interface Extent { line: number; column: number; endLine: number; endColumn: number }
 interface Definition extends Extent { ownerId: string; file: string; member: string; functionKind: string }
 interface WrapperDefinition { name: string; assignment: Extent; constructionCallId: string; construction: Extent; importTarget: string }
-export interface AsyncFeatures { methods: boolean; files: boolean; receivers: boolean; inherited: boolean }
-export const currentAsyncFeatures = { methods: true, files: true, receivers: true, inherited: true };
+export interface AsyncFeatures { methods: boolean; files: boolean; receivers: boolean; inherited: boolean; relative: boolean }
+export const currentAsyncFeatures = { methods: true, files: true, receivers: true, inherited: true, relative: true };
 export interface Reference { constructionCallId?: string; status: string; reason: string; target?: string; definition: Definition | null }
 interface Wrapper { status: string; reason: string; definition: WrapperDefinition | null }
 interface Callback { kind: string; evaluation: string; reference: Reference }

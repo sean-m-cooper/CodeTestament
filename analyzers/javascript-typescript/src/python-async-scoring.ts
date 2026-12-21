@@ -21,7 +21,8 @@ export const asyncLadder = [
 ];
 interface Step extends Extent { ownerId: string; callId: string; file: string; member: string }
 interface Inheritance { module: string; level: number; importLine: number; base: string; receiver: string }
-interface Trace { kind?: string; inheritance?: Inheritance; path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
+interface RelativeImport { module: string | null; level: number; importLine: number; imported: string; spelling: string }
+interface Trace { relativeImport?: RelativeImport; kind?: string; inheritance?: Inheritance; path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
 interface HelperOwner { id: string; file: string; member: string; line: number; population: string; sourceSha256: string; traces: Trace[]; disposition: string }
 export interface PythonAsyncHelpers extends Omit<PythonAsyncUsage, "functions"> { asyncRowsSha256: string; functions: HelperOwner[] }
 interface Documentation { file: string; callId: string; line: number; text: string }
@@ -84,6 +85,7 @@ function helperCounts(rows: HelperOwner[], features: AsyncFeatures, roots: Set<s
       otherEagerImportsByScope: histogram(rows.flatMap(row => owners.get(row.id)!.measurement!.calls
         .filter(c => c.category === "other-import-call" && c.executionContext === "async-body")
         .map(c => roots.has(c.binding.target!.split(".")[0]) ? "selected-root" : "outside-selected-roots"))),
+      ...(features.relative ? { relativeFunctionLinks: traces.filter(t => t.reason === "relative-function").length } : {}),
       inheritedMethodLinks: traces.filter(t => t.reason === "inherited-method").length,
       unresolvedPathsByKind: histogram(unknown.map(t => t.kind!)),
       unresolvedEagerPathsByKind: histogram(unknown.filter(t => t.executionContext === "async-body").map(t => t.kind!))
@@ -94,6 +96,23 @@ function helperCounts(rows: HelperOwner[], features: AsyncFeatures, roots: Set<s
     ...(receivers ? { asyncOwnerLinks: traces.filter(t => t.status === "async-owner-link").length } : {}),
     candidatePaths: candidates.length, localHelperLinks: traces.filter(trace => trace.status === "local-helper-link").length,
     distinctBlockingSourceCalls: new Set(candidates.map(trace => trace.path.at(-1)!.callId)).size };
+}
+
+function relativeTarget(proof: RelativeImport, source: Step, target: PythonAsyncUsage["functions"][number]) {
+  keys(proof, ["module", "level", "importLine", "imported", "spelling"]);
+  const { module, level, importLine, imported, spelling } = proof;
+  const identifier = /^[\p{ID_Start}_][\p{ID_Continue}]*$/u;
+  const names = spelling.split(".");
+  const parts = source.file.split("/");
+  check(nonempty(imported) && identifier.test(imported) && names.length <= 2 && names.every(s => identifier.test(s)) &&
+    (module === null || names.length === 1 && module.split(".").every(s => identifier.test(s))) &&
+    Number.isSafeInteger(level) && level > 0 && level < parts.length &&
+    Number.isSafeInteger(importLine) && importLine > 0 && importLine < source.line &&
+    target.member === (names[1] ?? imported), "invalid relative import");
+  const root = parts.slice(0, -level).join("/") + "/";
+  const stem = names.length === 2 ? imported : module?.replaceAll(".", "/");
+  const candidates = stem ? [root + stem + ".py", root + stem + "/__init__.py"] : [root + "__init__.py"];
+  check(source.file !== target.file && candidates.includes(target.file), "relative import does not match target file");
 }
 
 function inheritedTarget(proof: Inheritance, source: Step, target: Step | PythonAsyncUsage["functions"][number]) {
@@ -116,9 +135,10 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
   const { methods, files, receivers } = features;
   const asyncLink = receivers && trace.status === "async-owner-link";
   const inherited = features.inherited && trace.reason === "inherited-method";
+  const relative = features.relative && trace.reason === "relative-function";
   const classified = features.inherited && trace.status === "unresolved";
   if (classified) check(trace.kind === uncertainty(trace.reason), "unknown path classification mismatch");
-  keys(trace, [...(classified ? ["kind"] : []), "path", "executionContext", "status", "reason", "target", ...(inherited ? ["inheritance"] : []), ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
+  keys(trace, [...(relative ? ["relativeImport"] : []), ...(classified ? ["kind"] : []), "path", "executionContext", "status", "reason", "target", ...(inherited ? ["inheritance"] : []), ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
   check(contexts.includes(trace.executionContext) && nonempty(trace.reason), "invalid execution context/reason");
   check(Array.isArray(trace.path) && trace.path.length > 0 && trace.path.length <= 4, "helper depth exceeded");
   const used = new Set<string>();
@@ -145,10 +165,11 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
     const sameClass = methods && trace.reason === "same-class-method" && source.member.includes(".") &&
       source.member.split(".").slice(0, -1).join(".") === target?.member.split(".").slice(0, -1).join(".");
     check(trace.target === null && target?.functionKind === (asyncLink ? "AsyncFunctionDef" : "FunctionDef") &&
-      (inherited ? target.population === row.population && source.file === row.file : target.file === source.file) && (asyncLink || (!used.has(target.id) && trace.path.length <= 3)) &&
-      (inherited || sameClass || (trace.reason === "bounded-lexical-definition" ||
+      (inherited || relative ? target.population === row.population && source.file === row.file : target.file === source.file) && (asyncLink || (!used.has(target.id) && trace.path.length <= 3)) &&
+      (relative || inherited || sameClass || (trace.reason === "bounded-lexical-definition" ||
         receivers && trace.reason === "constructed-method" && target.member.split(".").length === 2) &&
         target.line < source.line), "invalid local helper link");
+    if (relative) relativeTarget(trace.relativeImport!, source, target);
     if (inherited) inheritedTarget(trace.inheritance!, source, target);
   } else check(trace.status === "unresolved" && trace.target === null, "invalid unresolved trace");
 }
@@ -197,6 +218,12 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
         const partial = adapter.partialCallee.partial?.callback?.reference;
         const callback = adapter.callbackPartial?.partial?.callback?.reference ?? old.callback?.reference;
         const callbackMode = call.executionContext === "async-body" ? "thread-helper-callback" : call.executionContext;
+        if (trace.relativeImport) {
+          check(call.binding.reason === "non-import-or-ambiguous-binding" && call.binding.syntax === trace.relativeImport.spelling &&
+            (!old.localCallee || old.localCallee.reason === "not-a-direct-function-definition") &&
+            call.executionContext === trace.executionContext, "relative link contradicts root call");
+          continue;
+        }
         if (trace.inheritance) {
           check(call.binding.reason === "non-import-or-ambiguous-binding" && call.binding.syntax === trace.inheritance.receiver &&
             old.localCallee === null && call.executionContext === trace.executionContext, "inherited link contradicts root call");
@@ -294,7 +321,7 @@ export function validateAsyncScoring(value: unknown, base: PythonAsyncHelpers, u
 export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScoring | null, complete: boolean, features: AsyncFeatures): Dimension {
   const { methods, files, receivers } = features;
   const scope: Dimension["scope"] = { id: pythonAsyncPolicy, coverage: "partial",
-    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), ...(receivers ? ["local-receiver-links", "separate-async-owners"] : []), ...(features.inherited ? ["explicit-import-single-base"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
+    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), ...(receivers ? ["local-receiver-links", "separate-async-owners"] : []), ...(features.inherited ? ["explicit-import-single-base"] : []), ...(features.relative ? ["explicit-relative-functions"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
     excludes: ["test-support-generated-scoring", "runtime-performance", "complete-blocking-detection", "resolved-receiver-types", features.inherited ? "general-cross-file-dispatch" : "cross-file-call-graphs", "business-correctness"] };
   const details = complete && report?.status === "complete" ? asyncScoreSummary(report.functions, files) : null;
   if (details?.score === null || !details) return { ...dimension, scope,

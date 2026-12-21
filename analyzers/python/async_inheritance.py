@@ -1,7 +1,9 @@
-"""Single-hop inherited calls within the verified Python source selection."""
+"""Single-hop base classes and relative imports within the verified source selection."""
 
 import ast
 from functools import lru_cache
+
+from async_usage import digest
 
 
 def module_paths(file, statement):
@@ -20,6 +22,65 @@ class Inheritance:
     def __init__(self, records, load):
         self.records = records
         self.load = lru_cache(maxsize=16)(load)
+
+    def relative_function(self, source, key, call):
+        """Resolve a direct function or one qualified by a sibling module."""
+        spelling = call["binding"]["syntax"]
+        name, _, attr = spelling.partition(".")
+        if "." in attr or source.provenance.veto(name, set()) or spelling in source.provenance.writes:
+            return None
+        module = source.provenance.module
+        scope = source.bindings.scopes[source.nodes[key]]
+        while scope and name not in scope.bindings:
+            scope = scope.parent
+        if scope is not module or len(module.bindings[name]) != 1:
+            return None
+        for stmt in module.direct:
+            if not (isinstance(stmt, ast.ImportFrom) and stmt.level and stmt.end_lineno < call["line"]):
+                continue
+            for alias in stmt.names:
+                if (alias.asname or alias.name) == name:
+                    return self.relative_target(source, key, stmt, alias.name, attr, spelling)
+
+    def relative_target(self, source, key, stmt, imported, attr, spelling):
+        parts = source.file.split("/")
+        if stmt.level >= len(parts):
+            return None
+        root = "/".join(parts[:-stmt.level]) + "/"
+        if attr:
+            # A package attribute can hide a same-named module.
+            if stmt.module:
+                return None
+            init = root + "__init__.py"
+            if init not in self.records:
+                return None
+            package = self.load(init)
+            namespace = package.provenance.module.bindings
+            if package.bindings.dynamic or imported in namespace or "__getattr__" in namespace:
+                return None
+            module = imported
+        else:
+            module = stmt.module
+        if module:
+            stem = root + module.replace(".", "/")
+            candidates = [p for p in (stem + ".py", stem + "/__init__.py") if p in self.records]
+        else:
+            candidates = [root + "__init__.py"] if root + "__init__.py" in self.records else []
+        if len(candidates) != 1 or candidates[0] == source.file:
+            return None
+        target = self.load(candidates[0])
+        scope = target.provenance.module
+        member = attr or imported
+        fn = target.provenance.definitions[scope].get(member)
+        if (not fn or fn.decorator_list or len(scope.bindings[member]) != 1
+                or target.provenance.veto(member, set())):
+            return None
+        owner = digest(f"{target.file}|{fn.lineno}|{fn.col_offset}|{type(fn).__name__}")
+        if owner not in target.nodes or target.owners[owner]["population"] != source.owners[key]["population"]:
+            return None
+        proof = {"module": stmt.module, "level": stmt.level, "importLine": stmt.lineno,
+                 "imported": imported, "spelling": spelling}
+        return target, {"status": "local-definition", "definition": {"ownerId": owner}, "relativeImport": proof}
 
     def imported_base(self, source, cls):
         module = source.provenance.module

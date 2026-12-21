@@ -66,6 +66,9 @@ class FilePaths:
         link_reason = {"unique-same-class-method": "same-class-method",
                        "local-constructor-method": "constructed-method"}.get(reference.get("reason"), "bounded-lexical-definition")
         proof = {}
+        if "relativeImport" in reference:
+            link_reason = "relative-function"
+            proof["relativeImport"] = reference["relativeImport"]
         if "inheritance" in reference:
             link_reason = "inherited-method"
             proof["inheritance"] = reference["inheritance"]
@@ -137,11 +140,14 @@ class FilePaths:
             elif call["category"] == "unresolved-call" and not (lexical["storedWrapper"] and
                     lexical["storedWrapper"]["status"] == "stored-wrapper-syntax"):
                 reason = self.unknown_reason(key, call["binding"], local)
-                inherited = None
-                if self.inheritance and reason == "unresolved-member" and path[0]["file"] == self.file:
-                    inherited = self.inheritance.resolve(self, key, call["binding"]["syntax"])
-                if inherited:
-                    target, link = inherited
+                resolved = None
+                if self.inheritance and path[0]["file"] == self.file:
+                    if reason == "unresolved-member":
+                        resolved = self.inheritance.resolve(self, key, call["binding"]["syntax"])
+                    elif call["binding"]["reason"] == "non-import-or-ambiguous-binding":
+                        resolved = self.inheritance.relative_function(self, key, call)
+                if resolved:
+                    target, link = resolved
                     target.follow(link, path, mode, visited, traces)
                 else:
                     traces.append({"path": path, "executionContext": mode, "status": "unresolved",
@@ -193,6 +199,7 @@ def summarize(rows, originals, records):
                           if c["category"] == "other-import-call" and c["executionContext"] == "async-body")
         return {"asyncFunctions": len(items),
             "otherEagerImportsByScope": dict(sorted(imports.items())),
+            "relativeFunctionLinks": sum(t["reason"] == "relative-function" for t in traces),
             "inheritedMethodLinks": sum(t["reason"] == "inherited-method" for t in traces),
             "unresolvedPathsByKind": dict(sorted(Counter(t["kind"] for t in unknown).items())),
             "unresolvedEagerPathsByKind": dict(sorted(Counter(t["kind"] for t in unknown
@@ -219,7 +226,7 @@ def review(target, facts, base):
         "asyncRowsSha256": usage.fingerprint(base["functions"]), "subject": base["subject"], "selection": facts["selection"],
         "sourceFactsProducer": facts["producer"], "sourceFactsPolicy": facts["measurementPolicy"],
         "status": "incomplete", "diagnostics": [], "functions": [], "summary": None,
-        "scope": "Bounded local helpers and one explicitly imported base class. Links identify declarations only."}
+        "scope": "Bounded local helpers and one explicit base class or relative function import. Links identify declarations only."}
     try:
         fresh = usage.review(target, facts, run_id=base["runId"], audit_id=base["auditId"])
         stable = lambda value: {key: item for key, item in value.items() if key != "generatedAtUtc"}

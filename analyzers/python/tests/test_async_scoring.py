@@ -298,6 +298,31 @@ class Child(Base):
         self.assertEqual(result["summary"]["affectedOwners"], 0)
         self.assertEqual(result["summary"]["unresolvedPathsByReason"]["unresolved-member"], 1)
 
+    def test_relative_import_guards_and_execution_context(self):
+        pkg = self.root / "pkg"
+        pkg.mkdir()
+        self.path = pkg / "work.py"
+        base = pkg / "tasks.py"
+        base.write_text("import time\ndef save(): time.sleep(1)\n", encoding="utf-8")
+        source = "from .tasks import save\nasync def run(): save()\n"
+        self.assertEqual(self.analyze(source)["summary"]["affectedOwners"], 1)
+        for change in ["async def run(save): save()", "async def run(): save = other; save()",
+                       "async def run(): [save() for save in items]", "async def run(): return (save() for x in items)",
+                       "import asyncio\nasync def run(): await asyncio.to_thread(save)",
+                       "save = other\nasync def run(): save()", "from other import *\nasync def run(): save()"]:
+            with self.subTest(change=change):
+                result = self.analyze("from .tasks import save\n" + change)
+                self.assertEqual(result["summary"]["affectedOwners"], 0)
+        self.assertEqual(self.analyze(source, include=["pkg/work.py"])["summary"]["affectedOwners"], 0)
+        for body in ["@wrapped\ndef save(): time.sleep(1)", "from .other import save",
+                     "def save(): time.sleep(1)\nsave = other", "def save(): time.sleep(1); yield 1"]:
+            base.write_text("import time\n" + body, encoding="utf-8")
+            self.assertEqual(self.analyze(source)["summary"]["affectedOwners"], 0)
+        base.write_text("import time\ndef save(): time.sleep(1)\n", encoding="utf-8")
+        (pkg / "tasks").mkdir()
+        (pkg / "tasks" / "__init__.py").write_text("", encoding="utf-8")
+        self.assertEqual(self.analyze(source)["summary"]["affectedOwners"], 0)
+
     def test_execution_context_matrix(self):
         prefix = "import time\nimport asyncio\nfrom functools import partial\nfrom asgiref.sync import sync_to_async\ndef work():\n    time.sleep(1)\n"
         cases = [

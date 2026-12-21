@@ -1,5 +1,16 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.23.0 relative imports
+
+Follow one explicit module-level relative import to an undecorated function
+in the same selected population. A direct alias such as
+`from ..tasks import save as persist` and a verified sibling module such
+as `from . import tasks` followed by `tasks.save()` can both identify a
+target. The latter requires a selected package initializer without a
+competing binding. Preserve caller context and report `relativeFunctionLinks`
+separately. Async bodies own their own observations. Re-exports, ambiguous
+modules, shadowed bindings and general constructor dispatch stay unresolved.
+
 ## Python 0.22.0 inherited receivers
 
 A direct `self` or `cls` call can follow one explicit `from module import Base`

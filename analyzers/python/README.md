@@ -1,6 +1,6 @@
 # CodeTestament Python Analyzer
 
-The development package `codetestament@0.9.6` bundles Python adapter **0.22.0**.
+The development package `codetestament@0.9.7` bundles Python adapter **0.23.0**.
 It supports [nine scoped dimensions](SCORING.md) with Python 3.12 and Node.js 20+.
 The published 0.8.0 distribution retains adapter 0.15.0 and its two possible scores.
 
@@ -38,7 +38,7 @@ the empty-handler subset in `architecture.projectMetrics.modules[].emptyHandlers
 Use `scoringDecision.inputs` for counts and inspect the findings before recommending a change.
 
 The skill uses its published registry pin by default. To use this candidate, pass
-`--npm-tool codetestament@0.9.6 --npm-package <local-archive.tgz>` to the helper.
+`--npm-tool codetestament@0.9.7 --npm-package <local-archive.tgz>` to the helper.
 The Python source-facts producer remains `0.4.0-experimental`.
 
 ## Optional coverage review and explicit collection
@@ -55,7 +55,7 @@ The packaged [exception-context reviewer](ERROR_HANDLING_CONTEXT.md) adds surrou
 
 The packaged [raise/chaining reviewer](ERROR_HANDLING_TRANSFERS.md) records owned raise expressions and causes, including explicit `from None`, and adds conservative one-statement patterns. It preserves existing context and scores. The adapter embeds it at `dimensions.errorHandling.transferReview`; the skill reports raise/cause syntax and conservative patterns without grading them. Handler transfer shapes receive no independent grade.
 
-The packaged [decomposition reviewer](DECOMPOSITION.md) measures owned statements and block nesting separately. Its first corpus study covers Requests, Starlette, HTTPie, and Django. It is embedded at `dimensions.codeQuality.decomposition` and feeds the statement component in 0.22.0. Nesting stays informational.
+The packaged [decomposition reviewer](DECOMPOSITION.md) measures owned statements and block nesting separately. Its first corpus study covers Requests, Starlette, HTTPie, and Django. It is embedded at `dimensions.codeQuality.decomposition` and feeds the statement component in 0.23.0. Nesting stays informational.
 
 From the repository root (Python 3.12 required):
 
@@ -94,7 +94,7 @@ Syntax parsing is not semantic validation or compilation. The raw facts contain 
 
 ## Population policy: `python/source-selection-v1`
 
-Python emits **source-facts v2** with a machine-readable selection inventory and per-function population. JS/TS continues to emit v1 facts internally; its scoring is unchanged. The source-facts producer remains `0.4.0-experimental`; the development scoring wrapper is `0.22.0`.
+Python emits **source-facts v2** with a machine-readable selection inventory and per-function population. JS/TS continues to emit v1 facts internally; its scoring is unchanged. The source-facts producer remains `0.4.0-experimental`; the development scoring wrapper is `0.23.0`.
 
 The scored population comprises selected production **candidates**, not a verified installed-package or reachable-code population. The following rules make that selection inspectable:
 

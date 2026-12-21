@@ -58,7 +58,7 @@ test('legacy pins and CodeTestament packages integrate without sharing caches', 
       assert.ok(run.tooling.analyzer.archiveSha256);
       if (run.ecosystem === 'dotnet') { assert.equal(run.ruleCatalog.status, 'available'); assert.equal(readJson(run.artifacts.ruleCatalog).tool.name, names.dotnet); }
       if (run.ecosystem === 'python') {
-        assert.equal(run.packageVersion, currentVersion); assert.equal(run.version, '0.22.0');
+        assert.equal(run.packageVersion, currentVersion); assert.equal(run.version, '0.23.0');
         assert.equal(evidence.dimensions.errorHandling.status, 'skipped'); assert.equal(evidence.dimensions.errorHandling.score, undefined);
       }
     }
