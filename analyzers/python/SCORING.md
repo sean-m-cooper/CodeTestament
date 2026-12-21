@@ -51,7 +51,11 @@ callbacks. Neither count measures the number of blocking operations.
 Use the first matching line for each signal in `documentation.signals`.
 Recognized forms include package installation commands, interactive imports,
 imports in fenced Python examples, test commands and relevant Markdown or
-reStructuredText guide references. A reference is evidence of direction only.
+reStructuredText guide references. From 0.23.0 an indented Python example
+under a reStructuredText code, code-block or sourcecode directive also
+supplies usage evidence. Keep the first import line, skip directive options
+and stop at the first nonblank dedented line. A guide reference supplies
+direction only.
 The analyzer does not fetch links, execute examples or verify their accuracy.
 It ignores HTML comments, image badges and lines longer than 4,096 characters
 when collecting guidance. Earlier profiles used a keyword match.

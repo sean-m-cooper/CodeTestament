@@ -23,6 +23,19 @@ class ProjectMetricsTests(unittest.TestCase):
             self.assertEqual(result["testing"]["line"], 3)
         self.assertEqual(metrics.readme_signals("```python\nimport lib\n```")["usage"]["line"], 2)
 
+    def test_rst_examples_preserve_first_import_and_end_on_dedent(self):
+        for directive in ("code:: py", "code-block:: python", "sourcecode:: Python3"):
+            text = f"Example\n\n.. {directive}\n   :linenos:\n\n   # Client\n   import lib\n\nRun pytest to check changes."
+            result = metrics.readme_signals(text)
+            self.assertEqual(result["usage"], {"kind": "command", "line": 7})
+            self.assertEqual(result["testing"], {"kind": "command", "line": 9})
+        for sample in (".. code:: python\n\n    pass\n\nfrom the introduction",
+                       ".. code-block:: text\n\n    import lib", ".. code:: python\n    import lib",
+                       ".. code-block:: python\n    :caption: import lib\n\n    pass",
+                       ".. hidden\n\n    .. code:: python\n\n        import lib",
+                       "~~~text\n.. code:: python\n\n   import lib\n~~~"):
+            self.assertIsNone(metrics.readme_signals(sample)["usage"], sample)
+
     def test_references_retain_only_normalized_name_and_integrity_kind(self):
         for url, kind in [
             ("git+https://example.org/repo@" + "a" * 40, "immutable-url"),

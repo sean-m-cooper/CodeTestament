@@ -1867,3 +1867,14 @@ async def run():
     assert.throws(() => validateEvidence(copy));
   }
 });
+
+test('reStructuredText Python examples retain the actual import line', t => {
+  const f = fixture(t);
+  f.write('work.py', 'def work(): return 42\n');
+  f.write('README.rst', 'Getting started with the client\n================================\n\n.. code-block:: python\n\n  import demo\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  assert.equal(evidence.dimensions.documentation.score, 7);
+  assert.deepEqual(evidence.dimensions.architecture.projectMetrics.documentation.signals.usage,
+    { kind: 'command', line: 6 });
+});

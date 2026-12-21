@@ -43,7 +43,7 @@ Report the lock filename, assessed runtime declarations and unresolved count. Th
 
 ## Python 0.19.0 through 0.23.0 Documentation
 
-Use `architecture.projectMetrics.documentation.signals` to identify the first command, example or guide line for usage and testing. A README heading, badge or mention alone supplies no guidance credit. Links and commands have not been verified or executed.
+Use `architecture.projectMetrics.documentation.signals` to identify the first command, example or guide line for usage and testing. A README heading, badge or mention alone supplies no guidance credit. From 0.23.0 indented reStructuredText Python examples can supply usage evidence. Links and commands have not been verified or executed.
 
 ## Python 0.19.0 async reporting
 

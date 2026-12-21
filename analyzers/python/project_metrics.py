@@ -147,20 +147,53 @@ def guide_kinds(line):
             yield "testing"
 
 
-def readme_signals(text):
-    signals = {}
-    in_comment = python_block = False
+RST_CODE = re.compile(r"\.\.\s+(?:code-block|code|sourcecode)::\s*(python3?|py|pycon)", re.I)
+RST_COMMENT = re.compile(r"^\.\.(?:$|\s+(?!\w[\w-]*::|_|[|[]))")
+
+
+def readme_lines(text):
+    """Track directive indentation and options without interpreting or executing markup."""
+    in_comment = False
+    fence = block = None
+    python_block = False
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if in_comment or "<!--" in line:
             in_comment = "-->" not in line
             continue
-        if not line or len(line) > 4096 or line.startswith((".. image::", ".. badge::", ".. figure::")):
+        if not line:
+            if block == "options":
+                block = "python"
             continue
-        line = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", line)
-        if line.startswith(("```", "~~~")):
-            python_block = line[3:].strip().lower() in ("python", "py", "pycon")
+        indent = len(raw) - len(raw.lstrip())
+        if block and indent <= base_indent:
+            block = None
+        if len(line) > 4096 or block == "comment":
             continue
+        if block == "options":
+            if not line.startswith(":"):
+                block = "comment"
+            continue
+        if not fence and not block:
+            if RST_CODE.fullmatch(line):
+                base_indent, block = indent, "options"
+                continue
+            if RST_COMMENT.match(line) or line.startswith((".. image::", ".. badge::", ".. figure::")):
+                base_indent, block = indent, "comment"
+                continue
+        if not block and line.startswith(("```", "~~~")):
+            if fence is None:
+                fence = line[:3]
+                python_block = line[3:].strip().lower() in ("python", "py", "pycon")
+            elif line.startswith(fence):
+                fence, python_block = None, False
+            continue
+        yield number, re.sub(r"!\[[^\]]*\]\([^)]*\)", "", line), python_block or block == "python"
+
+
+def readme_signals(text):
+    signals = {}
+    for number, line, python_block in readme_lines(text):
         if INSTALL.search(line) or line.startswith((">>> import ", ">>> from ")) or (
                 python_block and line.startswith(("import ", "from "))):
             signals.setdefault("usage", {"kind": "command", "line": number})
