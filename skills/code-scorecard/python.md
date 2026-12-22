@@ -7,8 +7,31 @@ Use the tool version in validated evidence. Node.js 20+ and Python 3.12 are requ
 Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for pins and historical imports. The published `codetestament@0.8.0` default includes adapter 0.15.0. For the local nine-dimension candidate use the matching archive and explicit selection.
 
 ```sh
-node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.10 --npm-package <path-to-codetestament-0.9.10.tgz>
+node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.11 --npm-package <path-to-codetestament-0.9.11.tgz>
 ```
+
+## Python 0.27.0 synchronous HTTP and PostgreSQL calls
+
+Use a fresh baseline for `python-scoped-nine-v12`. Report the matched API,
+the async function and any synchronous helpers on the path. A synchronous
+API can block even when the caller writes `await`. This check cannot measure
+latency, confirm network traffic or determine whether a branch ran.
+
+- Requests and HTTPX cover `request`, `get`, `post`, `put`, `patch`, `delete`,
+  `head` and `options` on the module or a known synchronous Session or Client.
+  The client methods also include `send`. Construction alone carries no penalty.
+- Psycopg 3 covers `connect`, including `Connection.connect`, plus connection
+  `execute`, `commit`, `rollback` and cursor `execute` and `executemany`.
+  Psycopg 2 covers only direct `connect` with at most one positional argument
+  and no explicit async option, connection factory or argument unpacking.
+  A `conditional-driver` binding is unscored. Callback references to
+  `psycopg2.connect` leave the connection mode unknown.
+- The analyzer uses lexical import spelling and follows inline construction,
+  a unique direct local assignment or a direct synchronous `with` binding.
+  A method name or parameter annotation alone gives no credit or deduction.
+  AsyncClient, AsyncConnection, generic ORM methods and unresolved receivers
+  are outside this catalogue. Custom transports may avoid network access.
+  Worker callbacks stay excluded. Arguments evaluated before dispatch can count.
 
 ## Python 0.26.0 filesystem calls
 
@@ -95,11 +118,11 @@ Only 0.21.0 uses `python-scoped-nine-v6`. Keep the 0.20.0 reporting fields below
 
 For 0.20.0 only, use `python-scoped-nine-v5` with a fresh baseline. Report affected and eligible production async bodies, `ownersWithUnresolvedEagerPaths` and total `ownersWithUnresolvedPaths` from `performanceAsync.asyncScoring.summary`. Use `unresolvedPathsByContext` to separate eager work from callbacks and deferred paths. Never interpret unknowns as defects or a high score as proof of safe execution. Follow each finding to its filesystem or blocking call. Preserve documented choices and offloaded callbacks. An argument evaluated before dispatch can still block.
 
-## Python 0.19.0 through 0.26.0 lockfiles
+## Python 0.19.0 through 0.27.0 lockfiles
 
 Report the lock filename, assessed runtime declarations and unresolved count. The analyzer reads a single adjacent `uv.lock` v1, `poetry.lock` 2.1 or `pylock.toml` 1.0. Multiple files, conditional entries and unsupported sources cannot establish a lock match. A compatibility check alone does not establish a vulnerability assessment. Unspecified registries cannot supply public advisory matches.
 
-## Python 0.19.0 through 0.26.0 Documentation
+## Python 0.19.0 through 0.27.0 Documentation
 
 Use `architecture.projectMetrics.documentation.signals` to identify the first command, example or guide line for usage and testing. A README heading, badge or mention alone supplies no guidance credit. From 0.23.0 indented reStructuredText Python examples can supply usage evidence. Links and commands have not been verified or executed.
 
@@ -107,13 +130,13 @@ Use `architecture.projectMetrics.documentation.signals` to identify the first co
 
 Report affected and eligible async bodies and the count with unresolved paths, even for a 10. Direct same-class synchronous methods can now supply bounded paths. A source match cannot establish runtime dispatch or actual latency. Preserve documented choices and thread offloads.
 
-## Python 0.18.0 through 0.26.0 Testing
+## Python 0.18.0 through 0.27.0 Testing
 
 Use `python-scoped-nine-v4` with a fresh baseline for 0.19.0 and `python-scoped-nine-v3` for 0.18.0. Report `testing.summary` alongside the supplied score. Show assessed definitions, direct and delegated checks, active cases without a recognized check, conditional exclusions, skips and placeholders. Each definition contributes at most once. Conditional cases supply no credit or deduction. When every recognized case is conditional, retain the skipped status.
 
 Use `architecture.projectMetrics.tests[].cases` to inspect specific checks and helper locations. A smoke test may intentionally rely on completion. A name alone cannot establish whether a helper checks an outcome. Never infer execution, pass rate, production coverage or test suite completeness. Report the production body count for scale, without treating tests per function as coverage. Older 0.16.0 and 0.17.0 results used the earlier activity-heavy formula.
 
-## Python 0.17.0 through 0.26.0 reporting
+## Python 0.17.0 through 0.27.0 reporting
 
 Use `python-scoped-nine-v2` for 0.17.0. Compare only matching profiles.
 
@@ -123,7 +146,7 @@ Use `python-scoped-nine-v2` for 0.17.0. Compare only matching profiles.
 - The optional `--python-advisories-json <file>` is resolved relative to `--repo` on fresh runs. See the packaged `dist/python/SCORING.md` for the snapshot format. Report the date and number of exact matches. Missing input or a missing package/version in the snapshot means unknown. Never infer the absence of vulnerabilities, freshness or complete resolution.
 - Discovery prefers `pyproject.toml` then a static `setup.cfg` with `install_requires`. The helper also accepts a directory. Use Python 0.17.0 or later for direct `setup.cfg` entry points.
 
-## Python 0.16.0 through 0.26.0 reporting
+## Python 0.16.0 through 0.27.0 reporting
 
 For 0.16.0 use `python-scoped-nine-v1` with the packaged `dist/python/SCORING.md`. Report the mean of scored dimensions once and label it **partial assessment, N/9 dimensions scored**. For each skipped dimension give the producer's reason. Never replace missing scores with a qualitative grade. The version-specific rules here take precedence over historical review instructions below.
 
