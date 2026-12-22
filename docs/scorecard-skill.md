@@ -53,11 +53,12 @@ compatibility checks. No automatic user configuration or cache migration occurs.
 
 ## Package and release contract
 
-The plugin's `0.6.0` version is independent of analyzer versions. The compatibility
-manifest selects published `CodeTestament.Scorecard@2.5.1` for .NET,
+The plugin's `0.6.1` version is independent of analyzer versions. The compatibility
+manifest selects published `CodeTestament.Scorecard@2.5.2` for .NET,
 `codetestament@0.9.11` for JS/TS, Python and Rust. Clean-cache registry tests verify these defaults
 without local archives; existing supported exact repository pins remain honored. See [bootstrap](../skills/code-scorecard/bootstrap.md).
-The final public release includes
+With [.NET 2.5.2](releases/codetestament-dotnet-2.5.2.md), regenerate both sides of a comparison for the framework release-line ruleset.
+The final public npm release includes
 [Python 0.27.0 and nine scoped dimensions](../analyzers/python/SCORING.md).
 
 Make skill changes here. Run `node scripts/verify-scorecard-plugin.mjs` after

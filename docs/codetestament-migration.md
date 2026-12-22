@@ -1,8 +1,8 @@
 # Moving to CodeTestament
 
 CodeMetrics.AI is becoming **CodeTestament**, with **CodeTestament Scorecard** as
-the assessment product. NuGet `CodeTestament.Scorecard@2.5.1` and stable npm `codetestament@0.9.11` are published. GitHub is now
-`sean-m-cooper/CodeTestament`, and plugin 0.6.0 selects these exact defaults.
+the assessment product. NuGet `CodeTestament.Scorecard@2.5.2` and stable npm `codetestament@0.9.11` are published. GitHub is now
+`sean-m-cooper/CodeTestament`, and plugin 0.6.1 selects these exact defaults.
 Supported legacy repository pins remain honored.
 
 The [local validation checkpoint](codetestament-migration-validation.md) records
@@ -12,7 +12,7 @@ executed tests, paired artifact hashes and remaining release checks.
 
 | Distribution | Version | Commands |
 | --- | --- | --- |
-| NuGet `CodeTestament.Scorecard` | `2.5.1` | `codetestament-dotnet` |
+| NuGet `CodeTestament.Scorecard` | `2.5.2` | `codetestament-dotnet` |
 | npm `codetestament` (stable JS/TS, Python and Rust) | `0.9.11` | `codetestament`, `codetestament-evidence`, `codetestament-python`, `codetestament-python-collect`, `codetestament-rust` |
 
 The npm default command analyzes JS/TS. The final public npm package also includes
@@ -27,7 +27,7 @@ The older 0.5.x releases remain supported for existing exact repository pins.
 ## Install published packages
 
 ```sh
-dotnet tool install --global CodeTestament.Scorecard --version 2.5.1
+dotnet tool install --global CodeTestament.Scorecard --version 2.5.2
 npm exec --yes --package=codetestament@0.9.11 -- codetestament --help
 npm exec --yes --package=codetestament@0.9.11 -- codetestament-python --help
 ```
@@ -47,7 +47,7 @@ npm ci
 npm pack --pack-destination ../../TestResults/brand-migration/current
 Pop-Location
 
-dotnet tool install CodeTestament.Scorecard --version 2.5.1 --tool-path ./TestResults/codetestament-tools --add-source ./TestResults/brand-migration/current
+dotnet tool install CodeTestament.Scorecard --version 2.5.2 --tool-path ./TestResults/codetestament-tools --add-source ./TestResults/brand-migration/current
 ./TestResults/codetestament-tools/codetestament-dotnet --help
 
 npm install --prefix ./TestResults/codetestament-npm --ignore-scripts --no-audit --no-fund ./TestResults/brand-migration/current/codetestament-0.9.11.tgz
