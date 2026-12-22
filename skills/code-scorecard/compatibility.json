@@ -52,7 +52,8 @@
         "0.22.0",
         "0.23.0",
         "0.24.0",
-        "0.25.0"
+        "0.25.0",
+        "0.26.0"
       ],
       "requiresLocalPackage": false
     },
@@ -76,7 +77,8 @@
         "0.9.6",
         "0.9.7",
         "0.9.8",
-        "0.9.9"
+        "0.9.9",
+        "0.9.10"
       ],
       "sourceRevision": "b59a20a7ac2518648ae150101eb7fe788a0db88e"
     },
@@ -623,6 +625,34 @@
           "python": {
             "name": "CodeTestament.Python",
             "version": "0.25.0"
+          },
+          "rust": {
+            "name": "CodeTestament.Rust",
+            "version": "0.1.0"
+          }
+        },
+        "requiresLocalPackage": true,
+        "expectedNameOption": true,
+        "supportsDependencyMetadata": true
+      },
+      {
+        "package": "codetestament",
+        "version": "0.9.10",
+        "supportsPythonSetupCfg": true,
+        "commands": {
+          "javascript-typescript": "codetestament",
+          "evidence": "codetestament-evidence",
+          "python": "codetestament-python",
+          "rust": "codetestament-rust"
+        },
+        "tools": {
+          "javascript-typescript": {
+            "name": "CodeTestament.JavaScript",
+            "version": "0.9.10"
+          },
+          "python": {
+            "name": "CodeTestament.Python",
+            "version": "0.26.0"
           },
           "rust": {
             "name": "CodeTestament.Rust",

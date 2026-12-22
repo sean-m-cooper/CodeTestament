@@ -18,7 +18,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
   const cache = path.join(temporary, 'cache');
   const write = (file, text) => { const full = path.join(root, file); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); };
   const invoke = (...args) => {
-    const result = spawnSync(process.execPath, [runner, '--repo', root, '--cache', cache, '--npm-package', npmPackage, '--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.9', ...args],
+    const result = spawnSync(process.execPath, [runner, '--repo', root, '--cache', cache, '--npm-package', npmPackage, '--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.10', ...args],
       { encoding: 'utf8', windowsHide: true, timeout: 180_000 });
     assert.ifError(result.error);
     return { code: result.status, value: result.stdout.trim() ? JSON.parse(result.stdout) : null, error: result.stderr };
@@ -108,8 +108,8 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(initial.artifacts.metrics, undefined); assert.equal(inspection.usable, true);
     assert.equal(inspection.evidence.analysis.runId, initial.runId); assert.equal(inspection.evidence.analysis.auditId, initial.auditId);
     assert.equal(inspection.evidence.population.members, 1); assert.equal(inspection.evidence.subject.root, path.join(root, 'app'));
-    assert.equal(initial.version, '0.25.0');
-    assert.equal(inspection.evidence.tool.version, '0.25.0');
+    assert.equal(initial.version, '0.26.0');
+    assert.equal(inspection.evidence.tool.version, '0.26.0');
     const facts = inspection.evidence.dimensions.codeQuality.sourceFacts;
     assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
     assert.equal(facts.functions[0].complexity.value, 2);
@@ -266,7 +266,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     fs.unlinkSync(path.join(root, 'app/src/bodies.py'));
   });
   await t.test('stale producer output is rejected even after a zero exit', async () => {
-    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.9' }, compatibility);
+    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.10' }, compatibility);
     const before = fs.readFileSync(tooling.python);
     try {
       fs.writeFileSync(tooling.python, `import fs from 'node:fs'; fs.copyFileSync(${JSON.stringify(initial.artifacts.evidence)}, process.argv[process.argv.indexOf('--scorecard-output') + 1]);`);
@@ -297,7 +297,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.deepEqual(failure.evidence.dimensions.codeQuality.findings, []);
   });
   await t.test('explicit packaged collection survives helper validation and source drift is rejected', async () => {
-    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.9' }, compatibility);
+    const tooling = await installTools({ cache, 'npm-package': npmPackage, 'npm-tool': process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.10' }, compatibility);
     write('app/exercise.py', 'from src.work import work\nassert work(1) == 1\n');
     const python = process.env.CODEMETRICS_COVERAGE_PYTHON ?? spawnSync(process.platform === 'win32' ? 'py' : 'python3',
       [...(process.platform === 'win32' ? ['-3.12'] : []), '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
@@ -378,7 +378,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
     assert.equal(dimensions.testing.score, 0);
     assert.equal(dimensions.testing.summary.placeholders, 1);
     assert.equal(dimensions.testing.summary.withChecks, 0);
-    assert.equal(inspection.evidence.analysis.ruleset, 'python-scoped-nine-v10');
+    assert.equal(inspection.evidence.analysis.ruleset, 'python-scoped-nine-v11');
     assert.equal(dimensions.documentation.score, 10);
     assert.equal(dimensions.architecture.projectMetrics.runId, run.runId);
     assert.equal(success('--ecosystem', 'python', '--existing', run.artifacts.evidence).fresh, false);
@@ -404,7 +404,7 @@ test('Python Method Complexity installed package integrates with scope, freshnes
   });
   await t.test('polyglot audit preserves separate runs and a shared audit identity', () => {
     write('ui/package.json', '{"name":"fixture"}'); write('ui/app.js', 'export function app(){return 1;}');
-    const result = invoke('--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.9'); assert.equal(result.code, 0, result.error);
+    const result = invoke('--npm-tool', process.env.SCORECARD_TEST_NPM_TOOL ?? 'codetestament@0.9.10'); assert.equal(result.code, 0, result.error);
     assert.deepEqual(result.value.results.map(item => item.ecosystem).sort(), ['javascript-typescript', 'python']);
     assert.equal(new Set(result.value.results.map(item => item.runId)).size, 2);
     assert.ok(result.value.results.every(item => item.auditId === result.value.auditId));
