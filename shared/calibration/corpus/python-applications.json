@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "scope": "Five Python applications for static scorecards and async client calibration. No target installation or execution.",
+  "samples": [
+    {
+      "id": "open-webui",
+      "repository": "open-webui",
+      "url": "https://github.com/open-webui/open-webui",
+      "revision": "8f8ff29b4c6e869049ccc915b2d73ab5ff3f03d4",
+      "role": "AI chat backend and model integrations",
+      "include": [
+        "backend/open_webui/**"
+      ],
+      "productionPaths": []
+    },
+    {
+      "id": "mealie",
+      "repository": "mealie",
+      "url": "https://github.com/mealie-recipes/mealie",
+      "revision": "932fcae7ef3c3979e7806ab2a5b09e7cb83ae48f",
+      "role": "Recipe management and meal planning API",
+      "include": [
+        "mealie/**"
+      ],
+      "productionPaths": [],
+      "tag": "v3.25.0"
+    },
+    {
+      "id": "freqtrade",
+      "repository": "freqtrade",
+      "url": "https://github.com/freqtrade/freqtrade",
+      "revision": "090ec11fb36846952a071dfaed308f5fbb5ef9e8",
+      "role": "Trading bot, exchange integration and API",
+      "include": [
+        "freqtrade/**"
+      ],
+      "productionPaths": []
+    },
+    {
+      "id": "paperless-ngx",
+      "repository": "paperless-ngx",
+      "url": "https://github.com/paperless-ngx/paperless-ngx",
+      "revision": "37537671a24f47a4aba01801cea4b786d9a6337d",
+      "role": "Document processing, search and workflow service",
+      "include": [
+        "src/**"
+      ],
+      "productionPaths": [],
+      "testPaths": [
+        "src/paperless_testing/**"
+      ]
+    },
+    {
+      "id": "searxng",
+      "repository": "searxng",
+      "url": "https://github.com/searxng/searxng",
+      "revision": "7338ddb4683a620c534c4803b7c29dc091949131",
+      "role": "Metasearch and external search engines",
+      "include": [
+        "searx/**"
+      ],
+      "productionPaths": [],
+      "sparseDirectories": [
+        "searx",
+        "tests"
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "open-webui-v0.6.43",
+      "repository": "open-webui-v0.6.43",
+      "url": "https://github.com/open-webui/open-webui",
+      "revision": "a7271532f8a38da46785afcaa7e65f9a45e7d753",
+      "role": "Historical HTTP client control, separate from the five applications",
+      "include": [
+        "backend/open_webui/**"
+      ],
+      "productionPaths": [],
+      "tag": "v0.6.43"
+    }
+  ]
+}
