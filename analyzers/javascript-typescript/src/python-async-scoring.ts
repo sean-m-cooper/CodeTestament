@@ -22,7 +22,8 @@ export const asyncLadder = [
 interface Step extends Extent { ownerId: string; callId: string; file: string; member: string }
 interface Inheritance { module: string; level: number; importLine: number; base: string; receiver: string }
 interface RelativeImport { module: string | null; level: number; importLine: number; imported: string; spelling: string }
-interface Trace { relativeImport?: RelativeImport; kind?: string; inheritance?: Inheritance; path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
+interface Field { initializerOwnerId: string; assignment: Extent; receiver: string; constructedType: string }
+interface Trace { field?: Field; relativeImport?: RelativeImport; kind?: string; inheritance?: Inheritance; path: Step[]; executionContext: string; status: string; reason: string; target: string | null; targetOwnerId?: string }
 interface HelperOwner { id: string; file: string; member: string; line: number; population: string; sourceSha256: string; traces: Trace[]; disposition: string }
 export interface PythonAsyncHelpers extends Omit<PythonAsyncUsage, "functions"> { asyncRowsSha256: string; functions: HelperOwner[] }
 interface Documentation { file: string; callId: string; line: number; text: string }
@@ -158,6 +159,41 @@ const valueMethods = new Map(Object.entries({
   set: "add update intersection issubset discard remove clear pop copy"
 }).map(([key, methods]) => [key, new Set(methods.split(" "))]));
 
+const collectionMethods = new Map([
+  ["collections.deque", new Set("append appendleft clear copy count extend extendleft index insert pop popleft remove reverse rotate".split(" "))],
+  ["collections.defaultdict", new Set("clear copy get items keys pop popitem setdefault update values".split(" "))],
+  ["collections.OrderedDict", new Set("clear copy get items keys move_to_end pop popitem setdefault update values".split(" "))]
+]);
+
+function validateField(trace: Trace, owners: Map<string, PythonAsyncUsage["functions"][number]>) {
+  const field = trace.field!;
+  keys(field, ["initializerOwnerId", "assignment", "receiver", "constructedType"]);
+  keys(field.assignment, [...locationKeys]);
+  extent(field.assignment);
+  const source = trace.path.at(-1)!;
+  const init = owners.get(field.initializerOwnerId);
+  const [className, member, ...nested] = source.member.split(".");
+  check(init && init.functionKind === "FunctionDef" && init.file === source.file &&
+    init.population === owners.get(source.ownerId)!.population && init.member === className + ".__init__" &&
+    member && member !== "__init__" && !nested.length && source.file === trace.path[0].file &&
+    field.assignment.line >= init.line && field.assignment.endLine <= init.endLine, "invalid field initializer");
+  const { receiver, constructedType } = field;
+  check(nonempty(receiver) && /^self\.[\p{ID_Start}_][\p{ID_Continue}]*\.[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(receiver)
+    && nonempty(constructedType), "invalid field receiver");
+  const method = receiver.split(".")[2];
+  if (trace.reason === "instance-field-collection") {
+    const methods = constructedType.startsWith("builtins.") ? valueMethods.get(constructedType.slice(9)) : collectionMethods.get(constructedType);
+    check(trace.status === "identified-call" && methods?.has(method) &&
+      trace.target === constructedType + "." + method, "invalid field collection target");
+  } else {
+    const target = owners.get(trace.targetOwnerId!);
+    check(["async-owner-link", "local-helper-link"].includes(trace.status) &&
+      /^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(constructedType) && target?.file === source.file &&
+      target.population === init.population && target.member === constructedType + "." + method &&
+      target.endLine < field.assignment.line, "invalid field method target");
+  }
+}
+
 function identifiedTarget(trace: Trace) {
   const parts = trace.target?.split(".");
   check(parts && parts[0] === "builtins", "missing builtin target");
@@ -172,9 +208,10 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
   const asyncLink = receivers && trace.status === "async-owner-link";
   const inherited = features.inherited && trace.reason === "inherited-method";
   const relative = features.relative && trace.reason === "relative-function";
+  const field = features.fields && ["instance-field-collection", "instance-field-method"].includes(trace.reason);
   const classified = features.inherited && trace.status === "unresolved";
   if (classified) check(trace.kind === uncertainty(trace.reason), "unknown path classification mismatch");
-  keys(trace, [...(relative ? ["relativeImport"] : []), ...(classified ? ["kind"] : []), "path", "executionContext", "status", "reason", "target", ...(inherited ? ["inheritance"] : []), ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
+  keys(trace, [...(field ? ["field"] : []), ...(relative ? ["relativeImport"] : []), ...(classified ? ["kind"] : []), "path", "executionContext", "status", "reason", "target", ...(inherited ? ["inheritance"] : []), ...(trace.status === "local-helper-link" || asyncLink ? ["targetOwnerId"] : [])]);
   check(contexts.includes(trace.executionContext) && nonempty(trace.reason), "invalid execution context/reason");
   check(Array.isArray(trace.path) && trace.path.length > 0 && trace.path.length <= 4, "helper depth exceeded");
   const used = new Set<string>();
@@ -194,7 +231,10 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
       check(owner.functionKind === "FunctionDef", "helper must be synchronous");
     }
   }
-  if (features.resolution && trace.status === "identified-call") identifiedTarget(trace);
+  if (field) validateField(trace, owners);
+  if (features.resolution && trace.status === "identified-call") {
+    if (!field) identifiedTarget(trace);
+  }
   else if (trace.status === "blocking-candidate") check(blockingCatalogue(files).includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
   else if (trace.status === "local-helper-link" || asyncLink) {
     const target = owners.get(trace.targetOwnerId!);
@@ -206,7 +246,7 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
       source.member.split(".").slice(0, -1).join(".") === target?.member.split(".").slice(0, -1).join(".");
     check(trace.target === null && target?.functionKind === (asyncLink ? "AsyncFunctionDef" : "FunctionDef") &&
       (inherited || relative ? target.population === row.population && source.file === row.file : target.file === source.file) && (asyncLink || (!used.has(target.id) && trace.path.length <= 3)) &&
-      (declared || relative || inherited || sameClass || (trace.reason === "bounded-lexical-definition" ||
+      (field || declared || relative || inherited || sameClass || (trace.reason === "bounded-lexical-definition" ||
         receivers && trace.reason === "constructed-method" && target.member.split(".").length === 2) &&
         target.line < source.line), "invalid local helper link");
     if (relative) relativeTarget(trace.relativeImport!, source, target);
@@ -242,6 +282,12 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
       const root = trace.path[0], call = calls.get(root.callId);
       check(call && isDeepStrictEqual(location(root), location(call)), "unknown root call");
       if (trace.path.length !== 1) continue;
+      if (trace.field) {
+        check(call.category === "unresolved-call" && call.binding.reason === "non-import-or-ambiguous-binding" &&
+          call.binding.syntax === trace.field.receiver && call.executionContext === trace.executionContext &&
+          !contextual.get(call.id)!.localCallee, "field contradicts root call");
+        continue;
+      }
       if (call.category === "blocking-call-candidate") {
         check(trace.status === "blocking-candidate" && trace.target === call.binding.target && trace.executionContext === call.executionContext && trace.reason === "catalogue-import-spelling", "direct blocking observation changed");
       } else if (trace.status === "identified-call") {

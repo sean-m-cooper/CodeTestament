@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from async_fields import InstanceFields
 from async_inheritance import Inheritance
 from async_adapters import Adapters, AdapterCalls
 from async_provenance import ContextCalls, before
@@ -99,6 +100,7 @@ class FilePaths:
         self.bindings = usage.Bindings(tree, file, package)
         self.owners, self.file, self.budget = owners, file, budget
         self.provenance = Adapters(self.bindings, owners, file)
+        self.fields = InstanceFields(self.provenance, VALUE_METHODS)
         self.nodes, self.cache, self.resolved = {}, {}, {}
         for node in self.bindings.scopes:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -139,6 +141,9 @@ class FilePaths:
         proof = {}
         if reference.get("reason") in {"qualified-async-method", "later-async-function"}:
             link_reason = reference["reason"]
+        if "field" in reference:
+            link_reason = "instance-field-method"
+            proof["field"] = reference["field"]
         if "relativeImport" in reference:
             link_reason = "relative-function"
             proof["relativeImport"] = reference["relativeImport"]
@@ -212,14 +217,16 @@ class FilePaths:
                 self.follow(partial, path, mode, visited, traces)
             elif call["category"] == "unresolved-call" and not (lexical["storedWrapper"] and
                     lexical["storedWrapper"]["status"] == "stored-wrapper-syntax"):
+                reason = self.unknown_reason(key, call["binding"], local)
                 identified = self.resolved.get(call["id"])
+                if reason == "unresolved-member" and path[0]["file"] == self.file:
+                    identified = self.fields.resolve(owner, self.nodes[key], call["binding"]["syntax"])
                 if identified:
                     if identified["status"] == "identified-call":
                         traces.append({"path": path, "executionContext": mode, **identified})
                     else:
                         self.follow(identified, path, mode, visited, traces)
                     continue
-                reason = self.unknown_reason(key, call["binding"], local)
                 resolved = None
                 if self.inheritance and path[0]["file"] == self.file:
                     if reason == "unresolved-member":

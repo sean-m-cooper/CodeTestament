@@ -22,7 +22,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     load = lambda path: json.loads(path.read_text(encoding="utf-8"))
     manifest = load(REPOSITORY / "shared/calibration/corpus/python-selection.json")
-    modules = ["async_scoring.py", "async_scoring_corpus.py", "async_helper_paths.py", "async_inheritance.py", "async_adapters.py",
+    modules = ["async_scoring.py", "async_scoring_corpus.py", "async_helper_paths.py", "async_inheritance.py", "async_fields.py", "async_adapters.py",
         "async_provenance.py", "async_context.py", "async_usage.py", "async_bindings.py", "source_facts.py",
         "source_selection.py", "duplication.py", "review_cli.py"]
     implementation = {name: usage.digest(Path(__file__).with_name(name).read_text(encoding="utf-8")) for name in modules}

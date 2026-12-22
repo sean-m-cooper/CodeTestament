@@ -76,6 +76,109 @@ class AsyncScoringTests(unittest.TestCase):
                 self.assertTrue(traces)
                 self.assertEqual({t["status"] for t in traces}, {"unresolved"})
 
+    def test_instance_field_collections_and_helper_context(self):
+        self.path.write_text("""
+import asyncio
+import collections as c
+import time
+
+class Store:
+    def sync(self):
+        time.sleep(1)
+
+class Client:
+    def __init__(self):
+        self.queue: c.deque = c.deque()
+        self.values = {}
+        self.store = Store()
+    def read(self):
+        self.queue.popleft()
+        self.store.sync()
+    async def run(self):
+        self.values.get(time.sleep(2))
+        return (self.store.sync() for _ in [0])
+
+def work():
+    client = Client()
+    client.read()
+
+async def dispatch():
+    await asyncio.to_thread(work)
+""")
+        report = scoring.helpers.analyze(self.root)
+        self.assertEqual(report["status"], "complete", report["diagnostics"])
+        rows = [t for row in report["functions"] for t in row["traces"]]
+        self.assertEqual([(t["target"], t["executionContext"]) for t in rows if t["status"] == "identified-call"],
+                         [("builtins.dict.get", "async-body"), ("collections.deque.popleft", "thread-helper-callback")])
+        self.assertEqual([t["executionContext"] for t in rows if t["status"] == "blocking-candidate"],
+                         ["async-body", "deferred-generator-body", "thread-helper-callback"])
+
+    def test_instance_field_resolution_vetoes(self):
+        source = """from collections import deque
+class Service:
+    def __init__(self, other):
+        self.queue = deque()
+    async def run(self):
+        self.queue.popleft()
+"""
+        for old, new in [
+            ("deque()", "other"), ("deque()", "make_queue()"),
+            ("deque()", "deque() if other else other"),
+            ("deque()", "deque()\n        self.queue = other"),
+            ("deque()", "deque()\n        del self.queue"),
+            ("deque()", "deque()\n        other.queue = other"),
+            ("deque()", "deque()\n        self.queue.popleft = other"),
+            ("deque()", "deque()\n        self.__dict__['queue'] = other"),
+            ("deque()", "deque()\n        setattr(self, 'queue', other)"),
+            ("self.queue = deque()", "if other: self.queue = deque()"),
+            ("self.queue = deque()", "if other: return\n        self.queue = deque()"),
+            ("self.queue = deque()", "self.queue = self.alias = deque()"),
+            ("class Service:", "class Service(Base):"),
+            ("class Service:", "@decorate\nclass Service:"),
+            ("class Service:", "class Service:\n    def __getattribute__(self, name): pass"),
+            ("class Service:", "class Service:\n    @property\n    def queue(self): pass"),
+            ("class Service:", "class Service:\n    def replace(self, q): self.queue = q"),
+            ("class Service:", "class Service:\n    queue = descriptor"),
+            ("class Service:", "class Service:\n    def __init__(self): pass"),
+            ("def __init__", "@decorate\n    def __init__"),
+            ("self, other", "self, other, deque"),
+            ("class Service:", "deque = factory\nclass Service:"),
+            ("async def run(self):", "@classmethod\n    async def run(self):"),
+            ("async def run(self):", "async def run(self):\n        self = other"),
+            ("self.queue.popleft()", "[self.queue.popleft() for self in others]"),
+            ("self.queue.popleft()", "self.queue.popleft_other()"),
+            ("self.queue.popleft()", "self.queue.popleft()\nService.__init__ = replacement"),
+            ("deque()", "deque()\n        other.popleft = replacement"),
+        ]:
+            with self.subTest(new=new):
+                self.path.write_text(source.replace(old, new))
+                report = scoring.helpers.analyze(self.root)
+                self.assertEqual(report["status"], "complete", report["diagnostics"])
+                self.assertEqual([t["status"] for t in report["functions"][0]["traces"]], ["unresolved"])
+
+    def test_instance_field_same_file_class_requires_unique_plain_constructor_and_method(self):
+        source = """class Store:
+    def save(self): pass
+class Service:
+    def __init__(self):
+        self.store = Store()
+    async def run(self):
+        self.store.save()
+"""
+        for old, new in [
+            ("class Store:", "class Store(Base):"), ("class Store:", "class Store:\n    def __new__(cls): pass"),
+            ("def save", "@decorator\n    def save"), ("class Service:", "Store = other\nclass Service:"),
+            ("def __init__(self)", "def __init__(self, Store)"),
+            ("class Service:", "Store.save = replacement\nclass Service:"),
+            ("class Store:", "class Store:\n    def __init__(self): self.save = other"),
+            ("self.store = Store()", "self.store = other.Store()"),
+        ]:
+            with self.subTest(new=new):
+                self.path.write_text(source.replace(old, new))
+                report = scoring.helpers.analyze(self.root)
+                self.assertEqual(report["status"], "complete", report["diagnostics"])
+                self.assertEqual([t["status"] for t in report["functions"][0]["traces"]], ["unresolved"])
+
     def test_exact_ladder_boundaries_and_invalid_populations(self):
         cases = [(0, 0, None), (0, 1, 10), (1, 101, 10), (1, 100, 9), (1, 51, 9),
                  (1, 50, 8), (1, 21, 8), (1, 20, 6), (1, 10, 6), (11, 100, 4),

@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.24.0') {
+  if (evidence.tool.version === '0.25.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.24.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.25.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.24.0');
+  assert.equal(evidence.tool.version, '0.25.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.24.0');
+  assert.equal(evidence.tool.version, '0.25.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v9');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v10');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1346,7 +1346,7 @@ async def unresolved(client):
   assert.equal(d.findings.filter(row => row.severity === 'warning').length, 1);
   assert.equal(evidence.dimensions.errorHandling.status, 'skipped');
   assert.equal(evidence.dimensions.errorHandling.score, undefined);
-  for (const name of ['async_scoring.py', 'async_helper_paths.py', 'async_inheritance.py', 'review_cli.py', 'ASYNC_SCORING.md'])
+  for (const name of ['async_scoring.py', 'async_helper_paths.py', 'async_inheritance.py', 'async_fields.py', 'review_cli.py', 'ASYNC_SCORING.md'])
     assert.ok(fs.existsSync(path.join(packageRoot, 'dist/python', name)));
 });
 
@@ -1985,4 +1985,54 @@ async def third(value):
   assert.equal(d.score, 10);
   p.resolution.distinctUnresolvedEagerSourceCalls++;
   assert.throws(() => validateEvidence(evidence), /helper summary mismatch/);
+});
+
+test('instance field evidence binds the assignment, direct collection calls and selected helper bodies', t => {
+  const f = fixture(t);
+  f.write('service.py', `
+from collections import deque as Queue
+import time
+class Store:
+    def fetch(self):
+        time.sleep(1)
+    async def save(self):
+        time.sleep(2)
+class Service:
+    def __init__(self, injected):
+        self.queue: Queue = Queue()
+        self.store = Store()
+        self.other = injected
+    async def run(self):
+        self.queue.popleft()
+        self.store.fetch()
+        await self.store.save()
+        self.other.fetch()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  const traces = e => e.dimensions.performanceAsync.helperReview.functions.find(r => r.member === 'Service.run').traces;
+  const rows = traces(evidence);
+  assert.deepEqual(rows.map(t => t.status), ['identified-call', 'local-helper-link', 'blocking-candidate', 'async-owner-link', 'unresolved']);
+  assert.equal(rows[0].target, 'collections.deque.popleft');
+  assert.equal(rows[0].field.assignment.line, 11);
+  assert.equal(rows[1].field.constructedType, 'Store');
+  assert.equal(rows[2].path.length, 2);
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  assert.deepEqual(d.helperReview.summary.resolution.identifiedEagerPathsByReason,
+    { 'instance-field-collection': 1, 'instance-field-method': 2 });
+  for (const change of [
+    a => { a[0].field.initializerOwnerId = a[1].targetOwnerId; },
+    a => { a[0].field.assignment.endLine = 1000; },
+    a => { a[0].field.receiver = 'self.other.popleft'; },
+    a => { a[0].field.constructedType = 'builtins.list'; },
+    a => { a[0].target = 'collections.deque.append'; },
+    a => { a[1].field.constructedType = 'Other'; },
+    a => { a[3].field.receiver = 'self.store.fetch'; },
+    a => { delete a[3].field; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(traces(copy));
+    assert.throws(() => validateEvidence(copy), /field|keys|properties/i);
+  }
 });

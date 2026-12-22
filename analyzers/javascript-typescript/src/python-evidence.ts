@@ -19,21 +19,23 @@ import { scoreMethodComplexity, pythonCalibration } from "./python-complexity.js
 import { validateProject, type PythonProject } from "./python-project.js";
 import { scoreProject } from "./python-scoring.js";
 
-export const pythonVersion = "0.24.0";
-export const pythonRuleset = "python-scoped-nine-v9";
+export const pythonVersion = "0.25.0";
+export const pythonRuleset = "python-scoped-nine-v10";
 const currentProfile = { version: pythonVersion, ruleset: pythonRuleset, decomposition: true, scored: true, errorHandling: true, context: true, transfers: true, operations: true, asyncUsage: true, asyncContext: true, asyncAdapters: true, asyncScoring: true };
+const resolutionProfile = { ...currentProfile, version: "0.24.0", ruleset: "python-scoped-nine-v9" };
 const relativeProfile = { ...currentProfile, version: "0.23.0", ruleset: "python-scoped-nine-v8" };
 const inheritedProfile = { ...currentProfile, version: "0.22.0", ruleset: "python-scoped-nine-v7" };
 const receiverProfile = { ...currentProfile, version: "0.21.0", ruleset: "python-scoped-nine-v6" };
 const filesystemProfile = { ...currentProfile, version: "0.20.0", ruleset: "python-scoped-nine-v5" };
 const methodProfile = { ...currentProfile, version: "0.19.0", ruleset: "python-scoped-nine-v4" };
 function asyncFeatures(profile: typeof currentProfile) {
-  const resolution = profile === currentProfile;
+  const fields = profile === currentProfile;
+  const resolution = fields || profile === resolutionProfile;
   const relative = resolution || profile === relativeProfile;
   const inherited = relative || profile === inheritedProfile;
   const receivers = inherited || profile === receiverProfile;
   const files = receivers || profile === filesystemProfile;
-  return { methods: files || profile === methodProfile, files, receivers, inherited, relative, resolution };
+  return { methods: files || profile === methodProfile, files, receivers, inherited, relative, resolution, fields };
 }
 const testingProfile = { ...currentProfile, version: "0.18.0", ruleset: "python-scoped-nine-v3" };
 const healthProfile = { ...currentProfile, version: "0.17.0", ruleset: "python-scoped-nine-v2" };
@@ -130,8 +132,8 @@ function buildEvidence(profile: typeof currentProfile, facts: SourceFacts | null
     findings: [], review: asyncReview, ...(profile.asyncContext ? { contextReview: asyncContext } : {}), ...(profile.asyncAdapters ? { adapterReview: asyncAdapters } : {}), ...(profile.asyncScoring ? { helperReview: asyncHelpers, asyncScoring } : {})
   };
   if (profile.asyncScoring) dimensions.performanceAsync = scorePythonAsync(dimensions.performanceAsync, asyncScoring, complete, asyncFeatures(profile));
-  if ((profile === currentProfile || profile === relativeProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine) && complete) {
-    validateProject(project, facts, subject, ids, profile === currentProfile || profile === relativeProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile ? 4 : profile === testingProfile ? 3 : profile === healthProfile ? 2 : 1);
+  if ((profile === currentProfile || profile === resolutionProfile || profile === relativeProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine) && complete) {
+    validateProject(project, facts, subject, ids, profile === currentProfile || profile === resolutionProfile || profile === relativeProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile ? 4 : profile === testingProfile ? 3 : profile === healthProfile ? 2 : 1);
     scoreProject(dimensions, project, facts, decomposition!, context!, asyncFeatures(profile).relative);
   }
   return { schemaVersion: 3, generatedAtUtc: new Date().toISOString(),
@@ -168,13 +170,13 @@ function buildEvidence(profile: typeof currentProfile, facts: SourceFacts | null
 /** Validate supported scoring and historical review contracts within the shared v3 envelope. */
 export function validatePythonEvidence(evidence: Evidence) {
   if (evidence.tool.ecosystem !== "python") return;
-  const profile = [currentProfile, relativeProfile, inheritedProfile, receiverProfile, filesystemProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile, decompositionProfile, coverageProfile].find(item => item.ruleset === evidence.analysis.ruleset);
+  const profile = [currentProfile, resolutionProfile, relativeProfile, inheritedProfile, receiverProfile, filesystemProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile, decompositionProfile, coverageProfile].find(item => item.ruleset === evidence.analysis.ruleset);
   // Adapter 0.15 was distributed under both brands. Never relabel historical reports.
-  const supportedName = evidence.tool.name === "CodeMetrics.AI.Python" && profile !== currentProfile && profile !== relativeProfile && profile !== inheritedProfile && profile !== receiverProfile && profile !== filesystemProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine ||
-    evidence.tool.name === "CodeTestament.Python" && (profile === currentProfile || profile === relativeProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine || profile === asyncScoreProfile);
+  const supportedName = evidence.tool.name === "CodeMetrics.AI.Python" && profile !== currentProfile && profile !== resolutionProfile && profile !== relativeProfile && profile !== inheritedProfile && profile !== receiverProfile && profile !== filesystemProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine ||
+    evidence.tool.name === "CodeTestament.Python" && (profile === currentProfile || profile === resolutionProfile || profile === relativeProfile || profile === inheritedProfile || profile === receiverProfile || profile === filesystemProfile || profile === methodProfile || profile === testingProfile || profile === healthProfile || profile === initialNine || profile === asyncScoreProfile);
   if (!supportedName) throw new Error("Unsupported Python tool identity/profile.");
   if (!profile) {
-    if ([pythonVersion, relativeProfile.version, inheritedProfile.version, receiverProfile.version, filesystemProfile.version, methodProfile.version, testingProfile.version, healthProfile.version, initialNine.version, asyncScoreProfile.version, adapterProfile.version, asyncContextProfile.version, asyncProfile.version, operationProfile.version, transferProfile.version, contextProfile.version, handlerProfile.version, complexityProfile.version, decompositionProfile.version, coverageProfile.version].includes(evidence.tool.version) || evidence.dimensions.codeQuality.coverageReview !== undefined || evidence.dimensions.codeQuality.decomposition !== undefined ||
+    if ([pythonVersion, resolutionProfile.version, relativeProfile.version, inheritedProfile.version, receiverProfile.version, filesystemProfile.version, methodProfile.version, testingProfile.version, healthProfile.version, initialNine.version, asyncScoreProfile.version, adapterProfile.version, asyncContextProfile.version, asyncProfile.version, operationProfile.version, transferProfile.version, contextProfile.version, handlerProfile.version, complexityProfile.version, decompositionProfile.version, coverageProfile.version].includes(evidence.tool.version) || evidence.dimensions.codeQuality.coverageReview !== undefined || evidence.dimensions.codeQuality.decomposition !== undefined ||
         evidence.dimensions.performanceAsync.helperReview !== undefined || evidence.dimensions.performanceAsync.asyncScoring !== undefined || evidence.dimensions.performanceAsync.adapterReview !== undefined || evidence.dimensions.performanceAsync.contextReview !== undefined || evidence.dimensions.performanceAsync.review !== undefined || evidence.dimensions.errorHandling.operationReview !== undefined || evidence.dimensions.errorHandling.transferReview !== undefined || evidence.dimensions.errorHandling.contextReview !== undefined || evidence.dimensions.errorHandling.review !== undefined || evidence.dimensions.codeQuality.methodComplexity !== undefined || Object.values(evidence.dimensions).some(item => item.status === "scored"))
       throw new Error("Python review evidence requires its recorded supported ruleset.");
     return; // Historical producers without these extensions retain their original contract.
@@ -200,7 +202,7 @@ export function validatePythonEvidence(evidence: Evidence) {
   if (!evidence.analysis.runId || !evidence.analysis.auditId || evidence.analysis.calibration !== (profile.scored ? pythonCalibration : "uncalibrated") ||
       evidence.tool.version !== profile.version)
     throw new Error("Python evidence requires invocation IDs and matching versioned provenance.");
-  if (profile !== currentProfile && profile !== relativeProfile && profile !== inheritedProfile && profile !== receiverProfile && profile !== filesystemProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine && Object.entries(evidence.dimensions).some(([key, item]) => item.status === "scored" && (!profile.scored || key !== "codeQuality" && !(profile.asyncScoring && key === "performanceAsync")))) throw new Error("Only supported Python Method Complexity and Async/Blocking Usage can be scored.");
+  if (profile !== currentProfile && profile !== resolutionProfile && profile !== relativeProfile && profile !== inheritedProfile && profile !== receiverProfile && profile !== filesystemProfile && profile !== methodProfile && profile !== testingProfile && profile !== healthProfile && profile !== initialNine && Object.entries(evidence.dimensions).some(([key, item]) => item.status === "scored" && (!profile.scored || key !== "codeQuality" && !(profile.asyncScoring && key === "performanceAsync")))) throw new Error("Only supported Python Method Complexity and Async/Blocking Usage can be scored.");
   const facts = evidence.dimensions.codeQuality.sourceFacts as SourceFacts | null;
   const duplication = evidence.dimensions.codeQuality.duplication as PythonDuplication | null;
   const coverage = evidence.dimensions.codeQuality.coverageReview as PythonCoverage | null;
@@ -253,6 +255,6 @@ export function validatePythonEvidence(evidence: Evidence) {
 
 /** Historical previews and unavailable populations cannot participate in score comparisons. */
 export function supportsPythonComparison(evidence: Evidence) {
-  return [currentProfile, relativeProfile, inheritedProfile, receiverProfile, filesystemProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile].some(profile => evidence.tool.version === profile.version && evidence.analysis.ruleset === profile.ruleset) &&
+  return [currentProfile, resolutionProfile, relativeProfile, inheritedProfile, receiverProfile, filesystemProfile, methodProfile, testingProfile, healthProfile, initialNine, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile, operationProfile, transferProfile, contextProfile, handlerProfile, complexityProfile].some(profile => evidence.tool.version === profile.version && evidence.analysis.ruleset === profile.ruleset) &&
     evidence.analysis.calibration === pythonCalibration && evidence.dimensions.codeQuality.status === "scored";
 }

@@ -1,5 +1,26 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.25.0 instance fields
+
+Start a fresh baseline for `python-scoped-nine-v10`. The helper review
+can trace a direct `self.field.method()` through a unique assignment in
+a plain class's `__init__`. The trace's `field` records the initializer
+owner ID, assignment span, receiver spelling and constructed type.
+Report the two reasons separately under
+`helperReview.summary.populations.production.resolution.identifiedEagerPathsByReason`.
+
+- `instance-field-collection` identifies a supported operation on a
+  built-in value, deque, defaultdict or OrderedDict. Arguments still
+  execute in their own context.
+- `instance-field-method` links a plain class constructed in the same
+  file. The bounded search follows synchronous helpers. An async method
+  retains its own observations.
+
+Injected values, indirect factories, competing writes, inherited classes,
+custom attribute access and deeper chains stay unresolved. Treat links as
+source evidence. Runtime mutation and external overrides remain possible.
+The owner-rate ladder and treatment of unknowns are unchanged.
+
 ## Python 0.24.0 worker dispatch
 
 Start a fresh baseline for `python-scoped-nine-v9`. A relative import of

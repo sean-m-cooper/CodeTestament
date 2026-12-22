@@ -29,7 +29,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     load = lambda path: json.loads(path.read_text(encoding="utf-8"))
     manifest = load(REPOSITORY / "shared/calibration/corpus/python-selection.json")
-    modules = ["behavior_review_corpus.py", "error_handling_dispositions.py", "async_helper_paths.py", "async_inheritance.py", "review_cli.py",
+    modules = ["behavior_review_corpus.py", "error_handling_dispositions.py", "async_helper_paths.py", "async_inheritance.py", "async_fields.py", "review_cli.py",
         "error_handling_operations.py", "error_handling_transfers.py", "error_handling_context.py", "error_handling.py",
         "async_adapters.py", "async_provenance.py", "async_usage.py", "async_bindings.py", "source_facts.py",
         "source_selection.py", "duplication.py"]
