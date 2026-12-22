@@ -32,7 +32,7 @@ The .NET and JS/TS command-line analyzers write these files by default. Python e
 | `.scorecard/<ecosystem>/metrics.csv` | Raw code metrics in the shared CSV shape |
 | `.scorecard/<ecosystem>/evidence.json` | Scored evidence across stable quality dimensions |
 
-> **Final public release.** NuGet `CodeTestament.Scorecard@2.5.1`
+> **Public releases.** NuGet [`CodeTestament.Scorecard@2.5.2`](docs/releases/codetestament-dotnet-2.5.2.md)
 > is the .NET default. JS/TS, Python and Rust use `codetestament@0.9.11`. See the
 > [migration guide](docs/codetestament-migration.md) for installation and baseline compatibility.
 
@@ -52,7 +52,7 @@ remain honored; unpinned runs use the verified CodeTestament packages.
 
 | Ecosystem | Location | Package | Status |
 |-----------|----------|---------|--------|
-| .NET / C# | `analyzers/dotnet` | `CodeTestament.Scorecard@2.5.1` NuGet global tool | Available |
+| .NET / C# | `analyzers/dotnet` | `CodeTestament.Scorecard@2.5.2` NuGet global tool | Available |
 | JavaScript / TypeScript / React | `analyzers/javascript-typescript` | `codetestament@0.9.11` npm package | Nine scoped dimensions; scores uncalibrated |
 | Python | `analyzers/python` | `codetestament-python` in `codetestament@0.9.11`; Python 3.12 required | Nine scoped dimensions with Python adapter 0.27.0 |
 | Rust | `analyzers/rust` | `codetestament-rust` in npm 0.9.11; Cargo required | Nine scoped dimensions; uncalibrated |
@@ -82,7 +82,7 @@ Stable dimensions:
 Install the **.NET 10 SDK** and check that `dotnet --version` selects 10.x in your project directory. Then install the tool and pass your solution or project path.
 
 ```bash
-dotnet tool install -g CodeTestament.Scorecard --version 2.5.1
+dotnet tool install -g CodeTestament.Scorecard --version 2.5.2
 codetestament-dotnet --solution YourProject.csproj --configuration Release
 ```
 

@@ -11,8 +11,9 @@
   "analyzers": {
     "dotnet": {
       "package": "CodeTestament.Scorecard",
-      "preferredVersion": "2.5.1",
+      "preferredVersion": "2.5.2",
       "testedVersions": [
+        "2.5.2",
         "2.5.1",
         "2.5.0",
         "2.4.6",
@@ -23,7 +24,7 @@
         "2.4.1",
         "2.4.0"
       ],
-      "sourceRevision": "ce69e41ab168d1ecc69fce3c2023775355a864b0"
+      "sourceRevision": "725fa23cc824179b7de8bf8fd27ddbeef8f16ed1"
     },
     "python": {
       "package": "codetestament (bundled codetestament-python)",
@@ -98,7 +99,7 @@
   "evidenceToolVersion": "0.9.11",
   "defaults": {
     "npm": "codetestament@0.9.11",
-    "dotnet": "CodeTestament.Scorecard@2.5.1",
+    "dotnet": "CodeTestament.Scorecard@2.5.2",
     "javascript-typescript": "codetestament@0.9.11",
     "rust": "codetestament@0.9.11"
   },
@@ -903,6 +904,21 @@
           "dotnet": {
             "name": "CodeTestament.Scorecard",
             "version": "2.5.1"
+          }
+        },
+        "supportsDotnetSdk": true,
+        "requiresLocalPackage": false
+      },
+      {
+        "package": "CodeTestament.Scorecard",
+        "version": "2.5.2",
+        "commands": {
+          "dotnet": "codetestament-dotnet"
+        },
+        "tools": {
+          "dotnet": {
+            "name": "CodeTestament.Scorecard",
+            "version": "2.5.2"
           }
         },
         "supportsDotnetSdk": true,

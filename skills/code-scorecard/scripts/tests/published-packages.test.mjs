@@ -12,7 +12,7 @@ test('published defaults install into empty caches and validate all four ecosyst
   skip: !destination, timeout: 300_000,
 }, () => {
   assert.deepEqual(compatibility.defaults, {
-    'javascript-typescript': 'codetestament@0.9.11', npm: 'codetestament@0.9.11', dotnet: 'CodeTestament.Scorecard@2.5.1', rust: 'codetestament@0.9.11',
+    'javascript-typescript': 'codetestament@0.9.11', npm: 'codetestament@0.9.11', dotnet: 'CodeTestament.Scorecard@2.5.2', rust: 'codetestament@0.9.11',
   });
   const output = path.resolve(destination);
   assert.ok(!fs.existsSync(output), 'Release verification requires a new output directory.');
@@ -86,7 +86,7 @@ public class UnsafeSql {
   const result = JSON.parse(child.stdout);
   assert.equal(result.results.length, 4);
   assert.equal(new Set(result.results.map(run => run.runId)).size, 4);
-  const expected = { dotnet: ['CodeTestament.Scorecard', '2.5.1'],
+  const expected = { dotnet: ['CodeTestament.Scorecard', '2.5.2'],
     'javascript-typescript': ['CodeTestament.JavaScript', '0.9.11'], python: ['CodeTestament.Python', '0.27.0'], rust: ['CodeTestament.Rust', '0.1.0'] };
   for (const run of result.results) {
     assert.equal(run.status, 'complete'); assert.equal(run.fresh, true);
@@ -100,12 +100,13 @@ public class UnsafeSql {
     assert.equal(run.tooling.analyzer.archiveSha256, null);
     assert.equal(path.basename(run.tooling.analyzer.cache), 'registry');
     if (run.ecosystem === 'dotnet') {
+      assert.equal(evidence.analysis.ruleset, 'dotnet-2026-12-22-framework-release-lines');
       assert.equal(evidence.dimensions.documentation.documentationMetrics.architectureDocCount, 1);
       assert.equal(run.dotnetSdk, sdkVersion);
       assert.ok(child.stderr.includes(`MSBuild SDK: ${sdkVersion}`) && child.stderr.includes('[override]'));
       assert.equal(run.ruleCatalog.status, 'available');
       const catalog = JSON.parse(fs.readFileSync(run.artifacts.ruleCatalog, 'utf8'));
-      assert.equal(catalog.tool.name, 'CodeTestament.Scorecard'); assert.equal(catalog.tool.version, '2.5.1');
+      assert.equal(catalog.tool.name, 'CodeTestament.Scorecard'); assert.equal(catalog.tool.version, '2.5.2');
       assert.ok(catalog.rules.some(rule => rule.code === 'CMAI5001'));
       const secretRule = catalog.rules.find(rule => rule.code === 'CMAI4001');
       assert.equal(secretRule.annotation.supported, true);
