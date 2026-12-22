@@ -235,7 +235,9 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
   if (features.resolution && trace.status === "identified-call") {
     if (!field) identifiedTarget(trace);
   }
-  else if (trace.status === "blocking-candidate") check(blockingCatalogue(features).includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
+  else if (trace.status === "blocking-candidate") check(blockingCatalogue(features).includes(trace.target!) &&
+    (trace.reason === "catalogue-import-spelling" || trace.reason === "catalogue-callback-import-spelling" &&
+      trace.target !== "psycopg2.connect"), "invalid blocking catalogue observation");
   else if (trace.status === "local-helper-link" || asyncLink) {
     const target = owners.get(trace.targetOwnerId!);
     const source = trace.path.at(-1)!;
@@ -306,7 +308,9 @@ export function validateAsyncHelpers(value: unknown, base: PythonAsyncUsage, con
         check(trace.reason === "catalogue-callback-import-spelling" && [
           { reference: partial, mode: call.executionContext },
           { reference: callback, mode: call.category === "offload-wrapper-construction" ? "wrapper-callback-reference" : callbackMode }
-        ].some(item => item.reference?.status === "import-spelling" && item.reference.target === trace.target && item.mode === trace.executionContext), "callback catalogue observation has no matching reference/context");
+        ].some(item => (item.reference?.status === "import-spelling" ||
+          features.clients && item.reference?.status === "client-method") &&
+          item.reference.target === trace.target && item.mode === trace.executionContext), "callback catalogue observation has no matching reference/context");
       } else if (trace.status === "local-helper-link" || trace.status === "async-owner-link") {
         const old = contextual.get(call.id)!, adapter = adapted.get(call.id)!;
         const partial = adapter.partialCallee.partial?.callback?.reference;

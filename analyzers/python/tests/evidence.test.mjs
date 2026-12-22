@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.26.0') {
+  if (evidence.tool.version === '0.27.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.26.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.27.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.26.0');
+  assert.equal(evidence.tool.version, '0.27.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.26.0');
+  assert.equal(evidence.tool.version, '0.27.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v11');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v12');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -2070,4 +2070,49 @@ async def spool():
   catalogue.splice(catalogue.indexOf('os.path.realpath'), 1);
   d.review.configurationFingerprint = fingerprint(d.review.configuration);
   assert.throws(() => validateEvidence(evidence), /configuration mismatch/);
+});
+
+test('installed client rules distinguish sync HTTP, PostgreSQL, conditional drivers and offloading', t => {
+  const f = fixture(t);
+  f.write('clients.py', `
+import asyncio, httpx, psycopg, psycopg2, requests
+def save():
+    with psycopg.connect(dsn) as conn:
+        conn.execute(query)
+async def run():
+    with httpx.Client() as client:
+        client.get(url)
+        await asyncio.to_thread(client.post, url)
+    save()
+    await asyncio.to_thread(requests.post, url)
+async def alternate():
+    psycopg2.connect(dsn, async_=True)
+    async with httpx.AsyncClient() as client:
+        await client.get(url)
+    await psycopg.AsyncConnection.connect(dsn)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 1);
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'excluded-execution-context': 2, 'scored-signal': 3 });
+  const calls = d.review.functions.flatMap(row => row.measurement?.calls ?? []);
+  const callback = calls.find(call => call.callback?.binding?.status === 'client-method');
+  assert.equal(callback.callback.binding.target, 'httpx.Client.post');
+  const client = calls.find(call => call.binding.status === 'client-method');
+  const driver = calls.find(call => call.binding.status === 'conditional-driver');
+  assert.equal(client.binding.target, 'httpx.Client.get');
+  assert.equal(driver.category, 'other-import-call');
+  const old = structuredClone(evidence);
+  old.analysis.ruleset = 'python-scoped-nine-v11';
+  old.tool.version = '0.26.0';
+  assert.throws(() => validateEvidence(old));
+  for (const [call, target] of [[client, 'httpx.AsyncClient.get'], [client, 'httpx.Client.post'],
+    [driver, 'psycopg.connect']]) {
+    const original = call.binding.target;
+    call.binding.target = target;
+    assert.throws(() => validateEvidence(evidence), /client method|driver binding/);
+    call.binding.target = original;
+  }
 });

@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import uuid
 
+import async_clients as clients
 from async_bindings import Bindings as LexicalBindings, COMPREHENSIONS, DEFINITIONS, dotted
 from duplication import digest, read_verified
 import source_facts
@@ -28,6 +29,7 @@ FILESYSTEM = {
     "builtins": "open".split(),
     "pathlib.Path": "open read_bytes read_text write_bytes write_text stat lstat exists is_file is_dir is_symlink is_mount mkdir rmdir touch unlink rename replace chmod resolve readlink samefile symlink_to hardlink_to".split(),
 }
+BLOCKING.update(clients.DIRECT | clients.BOUND)
 BLOCKING.update(f"{module}.{name}" for module, names in FILESYSTEM.items() for name in names)
 BUILTINS = set("len isinstance issubclass str int bool float bytes bytearray dict list set tuple frozenset range enumerate zip sorted reversed iter next getattr hasattr callable type super id object max min sum any all repr abs round Exception RuntimeError ValueError TypeError KeyError AttributeError AssertionError NotImplementedError StopIteration StopAsyncIteration OSError FileNotFoundError".split()) | {"open"}
 
@@ -85,6 +87,7 @@ class Bindings(LexicalBindings):
     """Distinct bare imports of a package and its submodules bind the same root."""
     def __init__(self, tree, file="", package=None):
         super().__init__(tree)
+        self.client_writes = {dotted(write) for scope in self.scopes.values() for write in scope.mutations}
         self.dispatchers = {}
         if not package or not file.startswith(package + "/") or self.dynamic:
             return
@@ -155,6 +158,7 @@ def extent(node):
 class Calls:
     def __init__(self, bindings, node, owner):
         self.bindings, self.scope, self.owner = bindings, bindings.scopes[node], owner
+        self.clients = clients.ClientCalls(bindings, self.scope)
         self.path_assignments = {stmt.targets[0].id: stmt.value for stmt in self.scope.direct
                                  if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
                                  and isinstance(stmt.targets[0], ast.Name) and isinstance(stmt.value, ast.Call)}
@@ -197,6 +201,9 @@ class Calls:
             return {**binding, "target": "builtins." + binding["syntax"],
                     "status": "builtin", "reason": "unshadowed-builtin"}
         if not binding["target"]:
+            client = self.clients.method(node, shadowed)
+            if client:
+                return {**binding, "target": client, "status": "client-method", "reason": "synchronous-client-constructor"}
             method = self.path_method(node, shadowed)
             if method:
                 return {**binding, "target": method, "status": "path-method", "reason": "path-constructor"}
@@ -206,7 +213,10 @@ class Calls:
         value = call.args[0] if call.args and not isinstance(call.args[0], ast.Starred) else None
         if value is None:
             return {"kind": "unresolved-argument-layout", "binding": None}
-        return {"kind": type(value).__name__, "binding": self.resolve(value, shadowed),
+        binding = self.resolve(value, shadowed)
+        if not binding["target"] and (method := self.clients.method(value, shadowed)):
+            binding.update(target=method, status="client-method", reason="synchronous-client-constructor")
+        return {"kind": type(value).__name__, "binding": binding,
                 "evaluation": "eager-call-expression" if isinstance(value, ast.Call) else "callback-expression-only"}
 
     def record(self, node, context, shadowed, parent):
@@ -214,7 +224,9 @@ class Calls:
         target = binding["target"]
         category = "other-import-call" if target else "unresolved-call"
         callback = None
-        if target in BLOCKING:
+        if target == "psycopg2.connect" and not clients.default_psycopg2(node):
+            binding = {**binding, "status": "conditional-driver", "reason": "connection-mode-unverified"}
+        elif target in BLOCKING:
             category = "blocking-call-candidate"
         elif binding["status"] == "builtin":
             category = "other-builtin-call"

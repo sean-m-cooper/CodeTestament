@@ -61,7 +61,7 @@ const additionalPaths = {
 const eligible = { requests: 0, httpie: 0, django: 266, starlette: 135, anyio: 379, fastapi: 80, httpx: 47, aiohttp: 256 };
 
 export function checkBlockingReview(id, scoring, ruleset) {
-  assert.ok(['python-scoped-nine-v10', 'python-scoped-nine-v11'].includes(ruleset), 'Unreviewed ruleset ' + ruleset);
+  assert.ok(['python-scoped-nine-v10', 'python-scoped-nine-v11', 'python-scoped-nine-v12'].includes(ruleset), 'Unreviewed ruleset ' + ruleset);
   assert.ok(Object.hasOwn(reviewed, id), 'No source review for ' + id);
   const owners = scoring.functions.filter(row => row.eligible);
   assert.equal(owners.length, eligible[id], id + ' production async population changed');
@@ -71,7 +71,7 @@ export function checkBlockingReview(id, scoring, ruleset) {
       ...item.path.map(step => step.member + ':' + step.line)];
   }));
   const signatures = rows => rows.map(row => row.join(' | ')).sort();
-  const additions = ruleset === 'python-scoped-nine-v11' ? additionalPaths[id] ?? [] : [];
+  const additions = ruleset !== 'python-scoped-nine-v10' ? additionalPaths[id] ?? [] : [];
   assert.deepEqual(signatures(paths), signatures([...reviewed[id], ...additions]), id + ' blocking paths changed, review source');
   const scored = paths.filter(row => row[2] === 'scored-signal');
   const sites = new Set(scored.map(row => row[0] + ':' + row.at(-1)));

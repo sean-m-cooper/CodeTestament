@@ -127,7 +127,9 @@ class FilePaths:
         return self.cache[key]
 
     def follow(self, reference, path, execution, visited, traces):
-        if reference and reference["status"] == "import-spelling" and reference.get("target") in usage.BLOCKING:
+        # Callback references alone cannot establish Psycopg 2 connection mode.
+        if (reference and reference["status"] in {"import-spelling", "client-method"}
+                and reference.get("target") in usage.BLOCKING and reference["target"] != "psycopg2.connect"):
             traces.append({"path": path, "executionContext": execution, "status": "blocking-candidate",
                            "reason": "catalogue-callback-import-spelling", "target": reference["target"]})
             return

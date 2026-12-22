@@ -316,6 +316,85 @@ async def prepare(path, mode):
             ("os.chmod", "thread-helper-callback", "excluded-execution-context"),
         ])
 
+    def test_clients_follow_sync_imports_assignments_and_context_managers(self):
+        report = self.analyze("""import requests as r
+from requests.api import request as send
+from httpx import Client as Sync
+from psycopg import Connection
+import psycopg2
+async def http():
+    send("GET", url)
+    r.get(url)
+    r.Session().post(url)
+    with Sync() as c:
+        c.send(req)
+    session: object = r.session()
+    session.request("GET", url)
+async def database():
+    db = Connection.connect(dsn)
+    db.execute(query)
+    with db.cursor() as cur:
+        cur.executemany(query, rows)
+    db.commit()
+    psycopg2.connect(dsn, user=user)
+""")
+        targets = {row["member"]: {o["target"] for o in row["observations"]} for row in report["functions"]}
+        self.assertEqual(targets["http"], {"requests.api.request", "requests.get", "requests.Session.post",
+                                           "httpx.Client.send", "requests.Session.request"})
+        self.assertEqual(targets["database"], {"psycopg.Connection.connect", "psycopg.Connection.execute",
+                                               "psycopg.Cursor.executemany", "psycopg.Connection.commit",
+                                               "psycopg2.connect"})
+        self.assertEqual(report["summary"]["affectedOwners"], 2)
+
+    def test_clients_keep_eager_arguments_and_worker_callbacks_separate(self):
+        report = self.analyze("""import asyncio, httpx, requests, psycopg
+from functools import partial
+def fetch():
+    client = httpx.Client()
+    return client.get(url)
+async def offloaded():
+    await asyncio.to_thread(requests.get, url)
+    with httpx.Client() as client:
+        await asyncio.to_thread(client.get, url)
+    await asyncio.to_thread(fetch)
+    await asyncio.to_thread(partial(psycopg.connect, dsn))
+async def eager():
+    await asyncio.to_thread(parse, fetch())
+async def deferred():
+    return (httpx.get(url) for url in urls)
+async def deliberate():
+    # Blocking required by local startup protocol
+    requests.post(url)
+""")
+        self.assertEqual([r["member"] for r in report["functions"] if r["affected"]], ["eager"])
+        self.assertEqual(report["summary"]["observationPathsByClassification"],
+                         {"excluded-execution-context": 5, "scored-signal": 1, "documented-choice": 1})
+
+    def test_clients_reject_async_dynamic_ambiguous_and_mutated_receivers(self):
+        for body in [
+            "await httpx.AsyncClient().get(url)",
+            "await psycopg.AsyncConnection.connect(dsn)",
+            "httpx.Client().build_request(method, url)",
+            "requests.Session()",
+            "client = httpx.Client()\n    client = other\n    client.get(url)",
+            "client = requests.Session()\n    client.get = other\n    client.get(url)",
+            "client = requests.Session()\n    [client.get(url) for client in clients]",
+            "if flag:\n        client = requests.Session()\n    client.get(url)",
+            "with httpx.Client() as client:\n        pass\n    client.get(url)",
+            "requests = other\n    requests.get(url)",
+            "requests.get = other\n    requests.get(url)",
+            "from other import Client\n    Client().get(url)",
+            "db.execute(query)\n    db.cursor().execute(query)",
+            "psycopg2.connect(dsn, async_=True)",
+            "psycopg2.connect(dsn, connection_factory=custom)",
+            "psycopg2.connect(*args)\n    psycopg2.connect(**kwargs)",
+            "partial(psycopg2.connect, async_=True)()",
+        ]:
+            with self.subTest(body=body):
+                source = ("import requests, httpx, psycopg, psycopg2\nfrom functools import partial\n"
+                          "async def run(db):\n    " + body)
+                self.assertEqual(self.analyze(source)["functions"][0]["observations"], [])
+
     def test_temporary_creation_direct_versus_offloaded_or_documented(self):
         report = self.analyze("""import asyncio
 import tempfile as tmp

@@ -19,9 +19,10 @@ import { scoreMethodComplexity, pythonCalibration } from "./python-complexity.js
 import { validateProject, type PythonProject } from "./python-project.js";
 import { scoreProject } from "./python-scoring.js";
 
-export const pythonVersion = "0.26.0";
-export const pythonRuleset = "python-scoped-nine-v11";
+export const pythonVersion = "0.27.0";
+export const pythonRuleset = "python-scoped-nine-v12";
 const currentProfile = { version: pythonVersion, ruleset: pythonRuleset, decomposition: true, scored: true, errorHandling: true, context: true, transfers: true, operations: true, asyncUsage: true, asyncContext: true, asyncAdapters: true, asyncScoring: true };
+const extendedFilesystemProfile = { ...currentProfile, version: "0.26.0", ruleset: "python-scoped-nine-v11" };
 const fieldProfile = { ...currentProfile, version: "0.25.0", ruleset: "python-scoped-nine-v10" };
 const resolutionProfile = { ...currentProfile, version: "0.24.0", ruleset: "python-scoped-nine-v9" };
 const relativeProfile = { ...currentProfile, version: "0.23.0", ruleset: "python-scoped-nine-v8" };
@@ -30,14 +31,15 @@ const receiverProfile = { ...currentProfile, version: "0.21.0", ruleset: "python
 const filesystemProfile = { ...currentProfile, version: "0.20.0", ruleset: "python-scoped-nine-v5" };
 const methodProfile = { ...currentProfile, version: "0.19.0", ruleset: "python-scoped-nine-v4" };
 function asyncFeatures(profile: typeof currentProfile) {
-  const extendedFilesystem = profile === currentProfile;
+  const clients = profile === currentProfile;
+  const extendedFilesystem = clients || profile === extendedFilesystemProfile;
   const fields = extendedFilesystem || profile === fieldProfile;
   const resolution = fields || profile === resolutionProfile;
   const relative = resolution || profile === relativeProfile;
   const inherited = relative || profile === inheritedProfile;
   const receivers = inherited || profile === receiverProfile;
   const files = receivers || profile === filesystemProfile;
-  return { methods: files || profile === methodProfile, files, receivers, inherited, relative, resolution, fields, extendedFilesystem };
+  return { methods: files || profile === methodProfile, files, receivers, inherited, relative, resolution, fields, extendedFilesystem, clients };
 }
 const testingProfile = { ...currentProfile, version: "0.18.0", ruleset: "python-scoped-nine-v3" };
 const healthProfile = { ...currentProfile, version: "0.17.0", ruleset: "python-scoped-nine-v2" };
@@ -53,7 +55,7 @@ const handlerProfile = { version: "0.8.0", ruleset: "python-2026-10-15-error-han
 const complexityProfile = { version: "0.7.0", ruleset: "python-2026-10-13-method-complexity-v1", decomposition: true, scored: true, errorHandling: false, context: false, transfers: false, operations: false, asyncUsage: false, asyncContext: false, asyncAdapters: false, asyncScoring: false };
 const decompositionProfile = { version: "0.6.0-experimental", ruleset: "python-2026-10-13-decomposition-preview", decomposition: true, scored: false, errorHandling: false, context: false, transfers: false, operations: false, asyncUsage: false, asyncContext: false, asyncAdapters: false, asyncScoring: false };
 const coverageProfile = { version: "0.5.0-experimental", ruleset: "python-2026-10-12-coverage-preview", decomposition: false, scored: false, errorHandling: false, context: false, transfers: false, operations: false, asyncUsage: false, asyncContext: false, asyncAdapters: false, asyncScoring: false };
-const projectV4Profiles = [currentProfile, fieldProfile, resolutionProfile, relativeProfile, inheritedProfile,
+const projectV4Profiles = [currentProfile, extendedFilesystemProfile, fieldProfile, resolutionProfile, relativeProfile, inheritedProfile,
   receiverProfile, filesystemProfile, methodProfile];
 const projectProfiles = [...projectV4Profiles, testingProfile, healthProfile, initialNine];
 const scoredProfiles = [...projectProfiles, asyncScoreProfile, adapterProfile, asyncContextProfile, asyncProfile,

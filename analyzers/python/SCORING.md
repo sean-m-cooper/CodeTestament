@@ -1,6 +1,6 @@
-# Python scoring, adapter 0.26.0
+# Python scoring, adapter 0.27.0
 
-The `python-scoped-nine-v11` ruleset supports nine partial dimensions.
+The `python-scoped-nine-v12` ruleset supports nine partial dimensions.
 Only scored dimensions enter the mean. Always show the actual count and any missing inputs.
 This is an initial policy, without calibration across languages.
 
@@ -27,9 +27,12 @@ Scores round half up to one decimal. Findings explain aggregate inputs and never
 deduct twice. Project measurements are retained under `architecture.projectMetrics`
 and bound to the selection and invocation. The reader checks their consistency
 and replays scoring offline. It cannot authenticate a rewritten artifact.
-Historical 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.19.0, 0.20.0, 0.21.0, 0.22.0, 0.23.0, 0.24.0 and 0.25.0 evidence retains its original policies. Start a fresh baseline for 0.26.0.
+Historical 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.19.0, 0.20.0, 0.21.0, 0.22.0, 0.23.0, 0.24.0, 0.25.0 and 0.26.0 evidence retains its original policies. Start a fresh baseline for 0.27.0.
 
 ## Async helper applicability
+
+From 0.27.0, [synchronous client calls](ASYNC_SCORING.md) include selected
+Requests, HTTPX and PostgreSQL operations with import or constructor evidence.
 
 From 0.26.0, the catalogue includes synchronous temporary file and
 directory creation and `os.path.realpath`. The same execution context,

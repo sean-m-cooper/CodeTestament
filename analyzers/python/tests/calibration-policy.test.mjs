@@ -66,7 +66,8 @@ test('FastAPI fallback path is required only under the reviewed extended filesys
   const review = version => checkBlockingReview('fastapi', scoring, 'python-scoped-nine-v' + version);
   assert.equal(review(10).scoredSites, 0);
   assert.throws(() => review(11), /blocking paths changed/);
-  assert.throws(() => review(12), /Unreviewed ruleset/);
+  assert.throws(() => review(12), /blocking paths changed/);
+  assert.throws(() => review(13), /Unreviewed ruleset/);
   scoring.functions[0] = { file, member, eligible: true, affected: true, observations: [{
     classification: 'scored-signal', executionContext: 'async-body', target: 'os.path.realpath',
     path: [{ file, member, line: 2172 }, { file, member: '_FrontendStaticFiles._get_resolved_directory', line: 2089 },
@@ -74,5 +75,6 @@ test('FastAPI fallback path is required only under the reviewed extended filesys
   }] };
   scoring.summary = { affectedOwners: 1, distinctScoredSourceCalls: 1 };
   assert.equal(review(11).scoredSites, 1);
+  assert.equal(review(12).scoredSites, 1);
   assert.throws(() => review(10), /blocking paths changed/);
 });

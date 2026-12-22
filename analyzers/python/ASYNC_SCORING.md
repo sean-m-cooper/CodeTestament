@@ -1,5 +1,28 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.27.0 synchronous HTTP and PostgreSQL calls
+
+Use a fresh baseline for `python-scoped-nine-v12`. Report the matched API,
+the async function and any synchronous helpers on the path. A synchronous
+API can block even when the caller writes `await`. This check cannot measure
+latency, confirm network traffic or determine whether a branch ran.
+
+- Requests and HTTPX cover `request`, `get`, `post`, `put`, `patch`, `delete`,
+  `head` and `options` on the module or a known synchronous Session or Client.
+  The client methods also include `send`. Construction alone carries no penalty.
+- Psycopg 3 covers `connect`, including `Connection.connect`, plus connection
+  `execute`, `commit`, `rollback` and cursor `execute` and `executemany`.
+  Psycopg 2 covers only direct `connect` with at most one positional argument
+  and no explicit async option, connection factory or argument unpacking.
+  A `conditional-driver` binding is unscored. Callback references to
+  `psycopg2.connect` leave the connection mode unknown.
+- The analyzer uses lexical import spelling and follows inline construction,
+  a unique direct local assignment or a direct synchronous `with` binding.
+  A method name or parameter annotation alone gives no credit or deduction.
+  AsyncClient, AsyncConnection, generic ORM methods and unresolved receivers
+  are outside this catalogue. Custom transports may avoid network access.
+  Worker callbacks stay excluded. Arguments evaluated before dispatch can count.
+
 ## Python 0.26.0 filesystem calls
 
 Start a fresh baseline for `python-scoped-nine-v11`. The catalogue adds

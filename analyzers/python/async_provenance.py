@@ -218,9 +218,13 @@ class ContextCalls(usage.Calls):
         if callback_node is not None:
             # A stored wrapper's callback was evaluated at construction, outside a use-site comprehension.
             callback_shadowed = frozenset() if wrapper and wrapper["status"] == "stored-wrapper-syntax" else shadowed
+            method = self.clients.method(callback_node, callback_shadowed)
+            reference = ({"status": "client-method", "reason": "synchronous-client-constructor",
+                          "target": method, "definition": None} if method else
+                         self.provenance.reference(callback_node, self.scope, callback_shadowed))
             callback = {"kind": type(callback_node).__name__,
                         "evaluation": "eager-call-expression" if isinstance(callback_node, ast.Call) else "callback-expression-only",
-                        "reference": self.provenance.reference(callback_node, self.scope, callback_shadowed)}
+                        "reference": reference}
         self.contexts.append({"callId": call["id"], "executionContext": context, "shape": shape(node.func),
                               "unresolvedReason": call["binding"]["reason"] if call["binding"]["status"] == "unresolved" else None,
                               "localCallee": local, "storedWrapper": wrapper, "callback": callback})

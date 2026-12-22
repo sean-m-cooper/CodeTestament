@@ -9,8 +9,8 @@ type Call = NonNullable<Owner["measurement"]>["calls"][number];
 export interface Extent { line: number; column: number; endLine: number; endColumn: number }
 interface Definition extends Extent { ownerId: string; file: string; member: string; functionKind: string }
 interface WrapperDefinition { name: string; assignment: Extent; constructionCallId: string; construction: Extent; importTarget: string }
-export interface AsyncFeatures { methods: boolean; files: boolean; receivers: boolean; inherited: boolean; relative: boolean; resolution: boolean; fields: boolean; extendedFilesystem: boolean }
-export const currentAsyncFeatures = { methods: true, files: true, receivers: true, inherited: true, relative: true, resolution: true, fields: true, extendedFilesystem: true };
+export interface AsyncFeatures { methods: boolean; files: boolean; receivers: boolean; inherited: boolean; relative: boolean; resolution: boolean; fields: boolean; extendedFilesystem: boolean; clients: boolean }
+export const currentAsyncFeatures = { methods: true, files: true, receivers: true, inherited: true, relative: true, resolution: true, fields: true, extendedFilesystem: true, clients: true };
 export interface Reference { constructionCallId?: string; status: string; reason: string; target?: string; definition: Definition | null }
 interface Wrapper { status: string; reason: string; definition: WrapperDefinition | null }
 interface Callback { kind: string; evaluation: string; reference: Reference }
@@ -145,7 +145,13 @@ function callContext(value: ContextCall, call: Call, owner: Owner, owners: Map<s
   }
   keys(value.callback, ["kind", "evaluation", "reference"]);
   requireValue(value.callback!.kind === callback.kind && value.callback!.evaluation === callback.evaluation, "callback expression mismatch");
-  reference(value.callback!.reference, callback.binding!.syntax, callback.binding!.target, callback.kind, construction ?? call, owner, owners, callback.binding!.reason);
+  if (features.clients && callback.binding!.status === "client-method") {
+    requireValue(isDeepStrictEqual(value.callback!.reference, {
+      status: "client-method", reason: "synchronous-client-constructor", target: callback.binding!.target, definition: null
+    }), "client callback mismatch");
+  } else {
+    reference(value.callback!.reference, callback.binding!.syntax, callback.binding!.target, callback.kind, construction ?? call, owner, owners, callback.binding!.reason);
+  }
   if (construction) requireValue(isDeepStrictEqual(value.callback, rows.get(construction.id)?.callback), "stored callback differs from construction");
   if (call.category === "offload-wrapped-invocation") {
     const inner = [...calls.values()].find(candidate => candidate.category === "offload-wrapper-construction" && candidate.line === call.line &&
