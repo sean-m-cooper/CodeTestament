@@ -32,8 +32,8 @@ The .NET and JS/TS command-line analyzers write these files by default. Python e
 | `.scorecard/<ecosystem>/metrics.csv` | Raw code metrics in the shared CSV shape |
 | `.scorecard/<ecosystem>/evidence.json` | Scored evidence across stable quality dimensions |
 
-> **CodeTestament packages are published.** NuGet `CodeTestament.Scorecard@2.4.3`
-> is the .NET default. JS/TS, Python and Rust use `codetestament@0.8.0`. See the
+> **Final public release.** NuGet `CodeTestament.Scorecard@2.5.1`
+> is the .NET default. JS/TS, Python and Rust use `codetestament@0.9.11`. See the
 > [migration guide](docs/codetestament-migration.md) for installation and baseline compatibility.
 
 ## Agent skill
@@ -52,16 +52,16 @@ remain honored; unpinned runs use the verified CodeTestament packages.
 
 | Ecosystem | Location | Package | Status |
 |-----------|----------|---------|--------|
-| .NET / C# | `analyzers/dotnet` | `CodeTestament.Scorecard@2.4.3` NuGet global tool | Available |
-| JavaScript / TypeScript / React | `analyzers/javascript-typescript` | `codetestament@0.8.0` npm package | Nine scoped dimensions; scores uncalibrated |
-| Python | `analyzers/python` | `codetestament-python` in `codetestament@0.8.0`; Python 3.12 required | Partial assessment: Method Complexity and Async/Blocking Usage scoring; other evidence unscored |
-| Rust | `analyzers/rust` | `codetestament-rust` in npm 0.8.0; Cargo required | Nine scoped dimensions; uncalibrated |
+| .NET / C# | `analyzers/dotnet` | `CodeTestament.Scorecard@2.5.1` NuGet global tool | Available |
+| JavaScript / TypeScript / React | `analyzers/javascript-typescript` | `codetestament@0.9.11` npm package | Nine scoped dimensions; scores uncalibrated |
+| Python | `analyzers/python` | `codetestament-python` in `codetestament@0.9.11`; Python 3.12 required | Nine scoped dimensions with Python adapter 0.27.0 |
+| Rust | `analyzers/rust` | `codetestament-rust` in npm 0.9.11; Cargo required | Nine scoped dimensions; uncalibrated |
 
 ## Shared Contract
 
 The shared scorecard contract is documented in `shared/scorecard-schema`.
 
-The [language adapter contract](shared/source-facts/README.md) separates parser facts from shared scoring mechanics. The [development Python adapter](analyzers/python/SCORING.md) supports all nine dimensions in the local 0.9.11 candidate. The published 0.8.0 package retains Method Complexity and Async/Blocking Usage only. Report the actual scored count in either version. See the [Python validation report](docs/validation/python-0.27.0.md) and [five application scorecards](docs/validation/python-applications.md) for results and replay instructions.
+The [language adapter contract](shared/source-facts/README.md) separates parser facts from shared scoring mechanics. The [Python adapter](analyzers/python/SCORING.md) supports all nine dimensions. Only scored dimensions enter the mean. Start a fresh baseline for Python ruleset `python-scoped-nine-v12`. See the [Python validation report](docs/validation/python-0.27.0.md) and [five application scorecards](docs/validation/python-applications.md) for results and replay instructions.
 
 
 
@@ -82,7 +82,7 @@ Stable dimensions:
 Install the **.NET 10 SDK** and check that `dotnet --version` selects 10.x in your project directory. Then install the tool and pass your solution or project path.
 
 ```bash
-dotnet tool install -g CodeTestament.Scorecard --version 2.4.3
+dotnet tool install -g CodeTestament.Scorecard --version 2.5.1
 codetestament-dotnet --solution YourProject.csproj --configuration Release
 ```
 
@@ -103,26 +103,21 @@ for exact placement, supported spellings, and scoring effects.
 ## JavaScript / TypeScript Usage
 
 ```bash
-npm exec --yes --package=codetestament@0.8.0 -- codetestament
+npm exec --yes --package=codetestament@0.9.11 -- codetestament
 ```
 
-The JS/TS analyzer implements source metrics, function-based complexity and maintainability, React hook/effect checks and bounded standard-Promise/Array callback checks. Its module dependency graph reports resolution coverage, type-only references, cycles and fan-in/out as unscored architecture evidence. Decomposition reports owned executable statements, and error-handling evidence resolves selected-source callback bodies without double-counting reuse. Architecture and decomposition remain unscored; the other unsupported dimensions remain unavailable. See its [README](analyzers/javascript-typescript/README.md) for scope and scoring policy, and the [0.4.0 release notes](docs/releases/javascript-typescript-0.4.0.md) for migration requirements.
-
-Legacy version 0.5.0 introduced [contextual Error Handling scoring](shared/scorecard-schema/javascript-typescript-error-handling-policy.md).
-It honors documented intent and scores unexplained swallowing only when all
-observed handlers are assessable; unknown paths withhold the dimension score.
-Architecture and decomposition remain unscored.
+The JS/TS analyzer supports all nine dimensions. Complexity & Decomposition reports both component scores. Architecture uses the module graph, and Error Handling reports assessed and unresolved handlers. For the optional dependency metadata probe, use `--dependency-metadata`. See the [scoring policy](analyzers/javascript-typescript/SCORING.md) for eligibility and limitations.
 
 ## Python
 
 Requires Node.js 20+ and Python 3.12. Install the stable release without changing your project dependencies:
 
 ```sh
-npm exec --yes --package=codetestament@0.8.0 -- codetestament-python --project ./pyproject.toml --scorecard-output ./python-evidence.json
-npm exec --yes --package=codetestament@0.8.0 -- codetestament-evidence --input ./python-evidence.json --inspect-output ./python-inspection.json
+npm exec --yes --package=codetestament@0.9.11 -- codetestament-python --project ./pyproject.toml --scorecard-output ./python-evidence.json
+npm exec --yes --package=codetestament@0.9.11 -- codetestament-evidence --input ./python-evidence.json --inspect-output ./python-inspection.json
 ```
 
-Use new output filenames for each run. Python, JS/TS and Rust ship in the same stable package. See the [0.8.0 release notes](docs/releases/codetestament-npm-0.8.0.md) and [Python guide](analyzers/python/README.md) for source selection, score limits, and feedback guidance.
+Use new output filenames for each run. Python, JS/TS and Rust ship in the same stable package. See the [0.9.11 release notes](docs/releases/codetestament-npm-0.9.11.md) and [Python guide](analyzers/python/README.md) for source selection, score limits, and feedback guidance.
 
 ## Evidence and release verification
 
@@ -135,7 +130,7 @@ Analyzers now emit schema v3; see the [migration guide](shared/scorecard-schema/
 ## Rust support
 
 Rust adapter 0.1.0 supports Cargo crates/workspaces with nine scoped scoring policies.
-Rust ships in npm `codetestament@0.8.0`. See the
+Rust ships in npm `codetestament@0.9.11`. See the
 [Rust guide](analyzers/rust/README.md) and [scoring policy](analyzers/rust/SCORING.md).
 The bundled syn/WASM parser does not build target code or expand procedural macros.
 Optional RustSec dependency assessment requires cargo-audit.

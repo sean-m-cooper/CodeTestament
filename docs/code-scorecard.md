@@ -1,6 +1,6 @@
 # Code Scorecard
 
-The `code-scorecard` skill audits nine quality dimensions using CodeTestament's deterministic evidence (including supported legacy CodeMetrics.AI packages) and targeted qualitative review. It supports .NET solutions (`.sln` and `.slnx`), individual C# projects (`.csproj`), and JavaScript/TypeScript packages or workspaces (`package.json`), and Python manifests (`pyproject.toml`), files or directories. Python is a partial assessment with at most Method Complexity and Async/Blocking Usage scored; Error Handling remains unscored.
+The `code-scorecard` skill audits nine quality dimensions using CodeTestament evidence. It supports .NET solutions and projects, JavaScript/TypeScript packages and workspaces, Python manifests, files and directories, and Rust crates and workspaces. Python 0.27.0 supports all nine dimensions, including Error Handling. The scorecard shows which dimensions had enough evidence to score and averages those scores only.
 
 For installation, ownership and migration from the ai_tools bundle, see
 [skill installation and maintenance](scorecard-skill.md). This guide and the

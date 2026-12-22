@@ -12,7 +12,7 @@ test('published defaults install into empty caches and validate all four ecosyst
   skip: !destination, timeout: 300_000,
 }, () => {
   assert.deepEqual(compatibility.defaults, {
-    'javascript-typescript': 'codetestament@0.8.0', npm: 'codetestament@0.8.0', dotnet: 'CodeTestament.Scorecard@2.5.1', rust: 'codetestament@0.8.0',
+    'javascript-typescript': 'codetestament@0.9.11', npm: 'codetestament@0.9.11', dotnet: 'CodeTestament.Scorecard@2.5.1', rust: 'codetestament@0.9.11',
   });
   const output = path.resolve(destination);
   assert.ok(!fs.existsSync(output), 'Release verification requires a new output directory.');
@@ -87,7 +87,7 @@ public class UnsafeSql {
   assert.equal(result.results.length, 4);
   assert.equal(new Set(result.results.map(run => run.runId)).size, 4);
   const expected = { dotnet: ['CodeTestament.Scorecard', '2.5.1'],
-    'javascript-typescript': ['CodeTestament.JavaScript', '0.8.0'], python: ['CodeTestament.Python', '0.15.0'], rust: ['CodeTestament.Rust', '0.1.0'] };
+    'javascript-typescript': ['CodeTestament.JavaScript', '0.9.11'], python: ['CodeTestament.Python', '0.27.0'], rust: ['CodeTestament.Rust', '0.1.0'] };
   for (const run of result.results) {
     assert.equal(run.status, 'complete'); assert.equal(run.fresh, true);
     assert.equal(run.source, 'compatibility-manifest');
@@ -119,7 +119,7 @@ public class UnsafeSql {
       assert.match(sql[0].message, /ExecuteSqlRaw/);
     } else {
       const installed = JSON.parse(fs.readFileSync(path.join(run.tooling.analyzer.cache, 'node_modules/codetestament/package.json'), 'utf8'));
-      assert.equal(installed.name, 'codetestament'); assert.equal(installed.version, '0.8.0');
+      assert.equal(installed.name, 'codetestament'); assert.equal(installed.version, '0.9.11');
       const lock = JSON.parse(fs.readFileSync(path.join(run.tooling.analyzer.cache, 'package-lock.json'), 'utf8'));
       const provenance = lock.packages['node_modules/codetestament'];
       assert.match(provenance.resolved, /^https:\/\/registry\.npmjs\.org\/codetestament\/-\//);
@@ -131,7 +131,9 @@ public class UnsafeSql {
       if (run.ecosystem === 'python') {
         assert.equal(evidence.dimensions.errorHandling.status, 'skipped');
         assert.equal(evidence.dimensions.errorHandling.score, undefined);
-        assert.ok(Object.values(evidence.dimensions).filter(value => value.status === 'scored').length <= 2);
+        assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v12');
+        assert.equal(evidence.dimensions.performanceAsync.status, 'scored');
+        assert.equal(evidence.dimensions.dependencyManagement.status, 'skipped');
       }
       if (run.ecosystem === 'rust') {
         assert.equal(Object.values(evidence.dimensions).filter(value => value.status === 'scored').length, 9);

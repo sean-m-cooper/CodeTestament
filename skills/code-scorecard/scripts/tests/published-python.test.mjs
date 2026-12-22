@@ -17,9 +17,12 @@ test('published Python support installs from an empty cache and preserves scorin
   fs.mkdirSync(output, { recursive: true });
   const root = path.join(output, 'source'), cache = path.join(output, 'cache');
   fs.mkdirSync(root);
-  fs.writeFileSync(path.join(root, 'pyproject.toml'), '[project]\nname="python-release-smoke"\nversion="0.0.0"\n');
+  fs.writeFileSync(path.join(root, 'pyproject.toml'), '[project]\nname="python-release-smoke"\nversion="0.0.0"\ndependencies=["example @ git+https://example.org/lib@main"]\n');
   const source = `import asyncio
 import time
+import subprocess
+def launch(cmd):
+    return subprocess.run(cmd, shell=False)
 def wait():
     time.sleep(1)
 async def hazard():
@@ -40,6 +43,8 @@ def optional_feature():
         pass
 ` + Array.from({ length: 21 }, (_, i) => `async def scheduled_${i}():\n    await asyncio.sleep(0)\n`).join('');
   fs.writeFileSync(path.join(root, 'work.py'), source);
+  fs.writeFileSync(path.join(root, 'test_work.py'), 'from work import launch\ndef test_launch():\n    assert callable(launch)\n');
+  fs.writeFileSync(path.join(root, 'README.md'), '# Fixture\nRun the synchronous device operation from the command line.\nRun tests with pytest.\n');
   const runner = fileURLToPath(new URL('../run-scorecard.mjs', import.meta.url));
   const child = spawnSync(process.execPath, [runner, '--repo', root, '--ecosystem', 'python', '--cache', cache], {
     encoding: 'utf8', windowsHide: true, timeout: 170_000,
@@ -63,9 +68,11 @@ def optional_feature():
   const summary = dimensions.performanceAsync.asyncScoring.summary;
   assert.equal(summary.eligibleOwners, 25); assert.equal(summary.affectedOwners, 1);
   assert.equal(summary.ownersWithUnresolvedPaths, 1);
-  assert.equal(dimensions.errorHandling.status, 'skipped');
-  assert.equal(dimensions.errorHandling.score, undefined);
-  assert.equal(Object.values(dimensions).filter(item => item.status === 'scored').length, 2);
+  assert.equal(dimensions.errorHandling.score, 10);
+  assert.equal(dimensions.dependencyManagement.score, 6);
+  assert.equal(dimensions.security.score, 10);
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v12');
+  assert.equal(Object.values(dimensions).filter(item => item.status === 'scored').length, 9);
   const install = result.tooling.analyzer.cache;
   const manifest = JSON.parse(fs.readFileSync(path.join(install, 'node_modules/codetestament/package.json'), 'utf8'));
   assert.equal(manifest.version, compatibility.evidenceToolVersion);

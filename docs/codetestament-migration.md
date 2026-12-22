@@ -1,8 +1,8 @@
 # Moving to CodeTestament
 
 CodeMetrics.AI is becoming **CodeTestament**, with **CodeTestament Scorecard** as
-the assessment product. NuGet `CodeTestament.Scorecard@2.5.1` and stable npm `codetestament@0.8.0` are published. GitHub is now
-`sean-m-cooper/CodeTestament`, and plugin 0.5.2 selects these exact defaults.
+the assessment product. NuGet `CodeTestament.Scorecard@2.5.1` and stable npm `codetestament@0.9.11` are published. GitHub is now
+`sean-m-cooper/CodeTestament`, and plugin 0.6.0 selects these exact defaults.
 Supported legacy repository pins remain honored.
 
 The [local validation checkpoint](codetestament-migration-validation.md) records
@@ -13,23 +13,23 @@ executed tests, paired artifact hashes and remaining release checks.
 | Distribution | Version | Commands |
 | --- | --- | --- |
 | NuGet `CodeTestament.Scorecard` | `2.5.1` | `codetestament-dotnet` |
-| npm `codetestament` (stable JS/TS, Python and Rust) | `0.8.0` | `codetestament`, `codetestament-evidence`, `codetestament-python`, `codetestament-python-collect`, `codetestament-rust` |
+| npm `codetestament` (stable JS/TS, Python and Rust) | `0.9.11` | `codetestament`, `codetestament-evidence`, `codetestament-python`, `codetestament-python-collect`, `codetestament-rust` |
 
-The npm default command still analyzes JS/TS. Python remains a partial assessment, with at
-most Method Complexity and Async/Blocking Usage scored (2/9 dimensions). Error
-Handling stays unscored. The Python adapter version remains `0.15.0`; it is not
-the npm distribution version. The explicit coverage collector executes tests;
-ordinary Python analysis parses source without importing the target.
+The npm default command analyzes JS/TS. The final public npm package also includes
+Rust 0.1.0 and Python 0.27.0. Each supports all nine dimensions when evidence
+is available. Python analysis parses source without importing the target.
+Only the explicit coverage collector runs tests. Start a fresh Python baseline
+for `python-scoped-nine-v12`. Older adapter 0.15.0 reports retain their original
+two possible scores.
 
-Stable 0.8.0 includes Rust, Python, nine-dimension JS/TS scoring and the optional dependency metadata probe.
 The older 0.5.x releases remain supported for existing exact repository pins.
 
 ## Install published packages
 
 ```sh
 dotnet tool install --global CodeTestament.Scorecard --version 2.5.1
-npm exec --yes --package=codetestament@0.8.0 -- codetestament --help
-npm exec --yes --package=codetestament@0.8.0 -- codetestament-python --help
+npm exec --yes --package=codetestament@0.9.11 -- codetestament --help
+npm exec --yes --package=codetestament@0.9.11 -- codetestament-python --help
 ```
 
 The new commands coexist with legacy installations. Use the exact stable version above. The skill installs both distributions into isolated
@@ -50,7 +50,7 @@ Pop-Location
 dotnet tool install CodeTestament.Scorecard --version 2.5.1 --tool-path ./TestResults/codetestament-tools --add-source ./TestResults/brand-migration/current
 ./TestResults/codetestament-tools/codetestament-dotnet --help
 
-npm install --prefix ./TestResults/codetestament-npm --ignore-scripts --no-audit --no-fund ./TestResults/brand-migration/current/codetestament-0.8.0.tgz
+npm install --prefix ./TestResults/codetestament-npm --ignore-scripts --no-audit --no-fund ./TestResults/brand-migration/current/codetestament-0.9.11.tgz
 ./TestResults/codetestament-npm/node_modules/.bin/codetestament --help
 ./TestResults/codetestament-npm/node_modules/.bin/codetestament-python --help
 ```
@@ -71,8 +71,8 @@ Consumers should select the expected name and version from their tested package
 record; schema validation alone does not establish which package was invoked.
 
 Historical v2/v3 artifacts retain their recorded identities. Supported historical
-Python profiles still validate under `CodeMetrics.AI.Python`; the new Python
-identity is accepted only with adapter `0.15.0` and its current ruleset. Nested
+Python profiles still validate under `CodeMetrics.AI.Python`. For
+`CodeTestament.Python`, use a supported adapter and its matching ruleset. Nested
 Python producers remain exact protocol identifiers and cannot be rebranded in
 saved JSON.
 
