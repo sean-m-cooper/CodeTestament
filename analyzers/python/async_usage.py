@@ -21,7 +21,8 @@ BLOCKING = {"time.sleep", "subprocess.run", "subprocess.call", "subprocess.check
             "subprocess.check_output", "os.system", "urllib.request.urlopen"}
 FILESYSTEM = {
     "os": "access chmod chown close fdopen fsync fstat getcwd link listdir lstat mkdir makedirs open read readlink remove removedirs rename renames replace rmdir scandir stat statvfs symlink truncate unlink write".split(),
-    "os.path": "exists lexists isdir isfile islink ismount getsize getmtime getatime getctime samefile".split(),
+    "os.path": "exists lexists isdir isfile islink ismount getsize getmtime getatime getctime samefile realpath".split(),
+    "tempfile": "mkstemp mkdtemp TemporaryFile NamedTemporaryFile TemporaryDirectory".split(),
     "shutil": "copy copy2 copyfile copymode copystat copytree move rmtree disk_usage make_archive unpack_archive".split(),
     "io": "open".split(),
     "builtins": "open".split(),

@@ -27,13 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  if (evidence.tool.version === '0.25.0') {
+  if (evidence.tool.version === '0.26.0') {
     for (const d of Object.values(evidence.dimensions)) {
       assert.equal(d.status === 'scored', typeof d.score === 'number');
       assert.equal(d.scoringDecision?.finalScore, d.score);
     }
   } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (['0.15.0', '0.25.0'].includes(evidence.tool.version)) {
+  if (['0.15.0', '0.26.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -66,7 +66,7 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.25.0');
+  assert.equal(evidence.tool.version, '0.26.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
@@ -900,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.25.0');
+  assert.equal(evidence.tool.version, '0.26.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
   assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
-  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v10');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v11');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -2035,4 +2035,39 @@ class Service:
     change(traces(copy));
     assert.throws(() => validateEvidence(copy), /field|keys|properties/i);
   }
+});
+
+test('temporary creation and realpath are versioned across eager and worker paths', t => {
+  const f = fixture(t);
+  f.write('files.py', `
+import os, tempfile, asyncio
+def directory(path):
+    return os.path.realpath(path)
+async def fallback(path):
+    if missing:
+        raise RuntimeError(f"Missing directory {directory(path)}")
+async def work():
+    await asyncio.to_thread(tempfile.mkdtemp)
+    return tempfile.mkstemp()
+async def spool():
+    return tempfile.SpooledTemporaryFile()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'excluded-execution-context': 1, 'scored-signal': 2 });
+  const catalogue = d.review.configuration.blockingCatalogue;
+  for (const target of ['os.path.realpath', 'tempfile.mkdtemp', 'tempfile.mkstemp',
+    'tempfile.NamedTemporaryFile', 'tempfile.TemporaryFile', 'tempfile.TemporaryDirectory'])
+    assert.ok(catalogue.includes(target));
+  assert.ok(!catalogue.includes('tempfile.SpooledTemporaryFile'));
+  const old = structuredClone(evidence);
+  old.analysis.ruleset = 'python-scoped-nine-v10';
+  old.tool.version = '0.25.0';
+  assert.throws(() => validateEvidence(old));
+  catalogue.splice(catalogue.indexOf('os.path.realpath'), 1);
+  d.review.configurationFingerprint = fingerprint(d.review.configuration);
+  assert.throws(() => validateEvidence(evidence), /configuration mismatch/);
 });

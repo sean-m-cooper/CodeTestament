@@ -13,6 +13,7 @@ const samples = ['python-selection.json', 'python-async-selection.json'].flatMap
   read(new URL('../../shared/calibration/corpus/' + name, import.meta.url)).samples);
 assert.equal(new Set(samples.map(sample => sample.id)).size, 8, 'Expected all eight pinned projects');
 const runs = new Set();
+let ruleset;
 for (const sample of samples) {
   const { id } = sample;
   const matches = directories.filter(dir => fs.existsSync(path.join(dir, id + '.summary.json')));
@@ -20,6 +21,9 @@ for (const sample of samples) {
   const summary = read(path.join(matches[0], id + '.summary.json'));
   const evidence = read(path.join(matches[0], id + '.json'));
   validateEvidence(evidence);
+  ruleset ??= evidence.analysis.ruleset;
+  assert.equal(evidence.analysis.ruleset, ruleset, 'Mixed corpus rulesets');
+  assert.equal(summary.ruleset, ruleset);
   assert.equal(summary.id, id);
   assert.equal(summary.revision, sample.revision);
   assert.equal(evidence.analysis.status, 'complete');
@@ -35,5 +39,5 @@ for (const sample of samples) {
     testPaths: [], productionPaths: sample.productionPaths,
     includeTests: false, includeSupport: false, includeGenerated: false
   });
-  console.log(JSON.stringify(checkBlockingReview(id, evidence.dimensions.performanceAsync.asyncScoring)));
+  console.log(JSON.stringify(checkBlockingReview(id, evidence.dimensions.performanceAsync.asyncScoring, ruleset)));
 }

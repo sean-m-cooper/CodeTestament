@@ -204,7 +204,7 @@ function identifiedTarget(trace: Trace) {
 }
 
 function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, PythonAsyncUsage["functions"][number]>, links: Map<string, Trace>, features: AsyncFeatures) {
-  const { methods, files, receivers } = features;
+  const { methods, receivers } = features;
   const asyncLink = receivers && trace.status === "async-owner-link";
   const inherited = features.inherited && trace.reason === "inherited-method";
   const relative = features.relative && trace.reason === "relative-function";
@@ -235,7 +235,7 @@ function validatePath(trace: Trace, row: HelperOwner, owners: Map<string, Python
   if (features.resolution && trace.status === "identified-call") {
     if (!field) identifiedTarget(trace);
   }
-  else if (trace.status === "blocking-candidate") check(blockingCatalogue(files).includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
+  else if (trace.status === "blocking-candidate") check(blockingCatalogue(features).includes(trace.target!) && ["catalogue-import-spelling", "catalogue-callback-import-spelling"].includes(trace.reason), "invalid blocking catalogue observation");
   else if (trace.status === "local-helper-link" || asyncLink) {
     const target = owners.get(trace.targetOwnerId!);
     const source = trace.path.at(-1)!;
@@ -422,7 +422,7 @@ export function validateAsyncScoring(value: unknown, base: PythonAsyncHelpers, u
 export function scorePythonAsync(dimension: Dimension, report: PythonAsyncScoring | null, complete: boolean, features: AsyncFeatures): Dimension {
   const { methods, files, receivers } = features;
   const scope: Dimension["scope"] = { id: pythonAsyncPolicy, coverage: "partial",
-    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), ...(receivers ? ["local-receiver-links", "separate-async-owners"] : []), ...(features.inherited ? ["explicit-import-single-base"] : []), ...(features.relative ? ["explicit-relative-functions"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
+    includes: ["selected-production-async-implementations", "blocking-import-catalogue", "bounded-eager-local-helpers", ...(methods ? ["direct-same-class-methods"] : []), ...(files ? ["synchronous-filesystem-operations"] : []), ...(features.extendedFilesystem ? ["temporary-file-creation", "real-path-resolution"] : []), ...(receivers ? ["local-receiver-links", "separate-async-owners"] : []), ...(features.inherited ? ["explicit-import-single-base"] : []), ...(features.relative ? ["explicit-relative-functions"] : []), "documented-choice-exclusions", "explicit-unresolved-paths"],
     excludes: ["test-support-generated-scoring", "runtime-performance", "complete-blocking-detection", "resolved-receiver-types", features.inherited ? "general-cross-file-dispatch" : "cross-file-call-graphs", "business-correctness"] };
   const details = complete && report?.status === "complete" ? asyncScoreSummary(report.functions, files) : null;
   if (details?.score === null || !details) return { ...dimension, scope,

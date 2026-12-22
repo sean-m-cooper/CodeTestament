@@ -1,5 +1,21 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.26.0 filesystem calls
+
+Start a fresh baseline for `python-scoped-nine-v11`. The catalogue adds
+`tempfile.mkstemp`, `mkdtemp`, `TemporaryFile`, `NamedTemporaryFile` and
+`TemporaryDirectory`. Constructing a `SpooledTemporaryFile` alone does
+not establish disk access. The catalogue also recognizes `os.path.realpath`,
+which can query filesystem metadata when resolving links. This matches
+the existing treatment of `pathlib.Path.resolve`. Pure path manipulation
+such as `os.path.join` and `normpath` stays outside the catalogue.
+
+Report the execution context and any visible branch condition. A call
+while constructing an exception message can count even when the normal
+path offloads its work. A match establishes neither frequency nor latency.
+Passing the function to a recognized worker keeps the callback excluded.
+Calling it in an argument evaluates it before dispatch.
+
 ## Python 0.25.0 instance fields
 
 Start a fresh baseline for `python-scoped-nine-v10`. The helper review

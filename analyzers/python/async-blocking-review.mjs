@@ -1,4 +1,4 @@
-// Source-reviewed paths for the pinned Python corpus. See docs/validation/python-async-blocking.md.
+// Source-reviewed paths for the pinned Python corpus. See docs/validation/python-async-blocking.md and python-0.26.0.md.
 // Each signature includes the intermediate call sites so two routes to one operation stay distinct.
 import assert from 'node:assert/strict';
 
@@ -8,12 +8,13 @@ const files = 'src/anyio/_core/_fileio.py';
 const eager = (file, target, ...steps) => [file, 'async-body', 'scored-signal', target, ...steps];
 const worker = (file, target, step) => [file, 'thread-helper-callback', 'excluded-execution-context', target, step];
 const store = (target, ...steps) => eager(session, target, ...steps.map(step => 'SessionStore.' + step));
-const savePaths = [
+const saveRoutes = [
   ['aload:108', 'load:95', 'create:114'],
   ['aload:108', 'load:102', 'create:114'],
   ['acreate:121', 'create:114'],
   ['asave:187']
-].flatMap(prefix => [
+];
+const savePaths = saveRoutes.flatMap(prefix => [
   [138, 'os.open'], [139, 'os.close'], [171, 'os.write'], [173, 'os.close'],
   [178, 'shutil.move'], [182, 'os.unlink']
 ].map(([line, target]) => store(target, ...prefix, 'save:' + line)));
@@ -46,9 +47,21 @@ const reviewed = {
   requests: [], httpie: [], fastapi: [], httpx: [], aiohttp: []
 };
 
+const temporary = 'src/anyio/_core/_tempfile.py';
+const additionalPaths = {
+  django: saveRoutes.map(prefix => store('tempfile.mkstemp', ...prefix, 'save:165')),
+  anyio: [
+    worker(temporary, 'tempfile.mkstemp', 'mkstemp:564'),
+    worker(temporary, 'tempfile.mkdtemp', 'mkdtemp:599')
+  ],
+  fastapi: [eager('fastapi/routing.py', 'os.path.realpath', '_FrontendStaticFiles._fallback_response:2172',
+    '_FrontendStaticFiles._get_resolved_directory:2089', '_get_resolved_absolute_path:2034')]
+};
+
 const eligible = { requests: 0, httpie: 0, django: 266, starlette: 135, anyio: 379, fastapi: 80, httpx: 47, aiohttp: 256 };
 
-export function checkBlockingReview(id, scoring) {
+export function checkBlockingReview(id, scoring, ruleset) {
+  assert.ok(['python-scoped-nine-v10', 'python-scoped-nine-v11'].includes(ruleset), 'Unreviewed ruleset ' + ruleset);
   assert.ok(Object.hasOwn(reviewed, id), 'No source review for ' + id);
   const owners = scoring.functions.filter(row => row.eligible);
   assert.equal(owners.length, eligible[id], id + ' production async population changed');
@@ -58,7 +71,8 @@ export function checkBlockingReview(id, scoring) {
       ...item.path.map(step => step.member + ':' + step.line)];
   }));
   const signatures = rows => rows.map(row => row.join(' | ')).sort();
-  assert.deepEqual(signatures(paths), signatures(reviewed[id]), id + ' blocking paths changed, review source');
+  const additions = ruleset === 'python-scoped-nine-v11' ? additionalPaths[id] ?? [] : [];
+  assert.deepEqual(signatures(paths), signatures([...reviewed[id], ...additions]), id + ' blocking paths changed, review source');
   const scored = paths.filter(row => row[2] === 'scored-signal');
   const sites = new Set(scored.map(row => row[0] + ':' + row.at(-1)));
   const affected = new Set(scored.map(row => row[4].split(':')[0]));

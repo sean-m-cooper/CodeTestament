@@ -316,6 +316,62 @@ async def prepare(path, mode):
             ("os.chmod", "thread-helper-callback", "excluded-execution-context"),
         ])
 
+    def test_temporary_creation_direct_versus_offloaded_or_documented(self):
+        report = self.analyze("""import asyncio
+import tempfile as tmp
+from tempfile import mkstemp as create
+async def direct():
+    create()
+    tmp.mkdtemp()
+    with tmp.TemporaryDirectory() as directory:
+        tmp.NamedTemporaryFile(dir=directory)
+        tmp.TemporaryFile()
+async def worker():
+    await asyncio.to_thread(create)
+async def eager():
+    await asyncio.to_thread(process, create())
+async def deliberate():
+    # Blocking required by local startup protocol
+    create()
+""")
+        rows = {o["member"]: o for o in report["functions"]}
+        self.assertEqual({o["target"] for o in rows["direct"]["observations"]}, {
+            "tempfile.mkstemp", "tempfile.mkdtemp", "tempfile.TemporaryDirectory",
+            "tempfile.TemporaryFile", "tempfile.NamedTemporaryFile"})
+        self.assertEqual({k for k, row in rows.items() if row["affected"]}, {"direct", "eager"})
+        self.assertEqual(report["summary"]["observationPathsByClassification"],
+                         {"scored-signal": 6, "excluded-execution-context": 1, "documented-choice": 1})
+
+    def test_conditional_realpath_in_error_message_retains_eager_context(self):
+        report = self.analyze("""from os.path import realpath as resolve
+from starlette.concurrency import run_in_threadpool
+def describe(path):
+    return resolve(path)
+async def fallback(path):
+    result = await run_in_threadpool(resolve, path)
+    if not result:
+        raise RuntimeError(f"Missing file in {describe(path)}")
+""")
+        self.assertEqual(report["summary"]["affectedOwners"], 1)
+        observations = report["functions"][0]["observations"]
+        self.assertEqual([(o["target"], o["classification"], len(o["path"])) for o in observations],
+                         [("os.path.realpath", "excluded-execution-context", 1),
+                          ("os.path.realpath", "scored-signal", 2)])
+
+    def test_temporary_storage_and_path_lookalikes_stay_unscored(self):
+        for source in [
+            "import tempfile\nasync def run(): return tempfile.SpooledTemporaryFile()",
+            "import tempfile\nasync def run(): return tempfile.gettempdir()",
+            "import tempfile\nasync def run(tempfile): return tempfile.TemporaryDirectory()",
+            "from tempfile import mkstemp\nasync def run(mkstemp): return mkstemp()",
+            "from other import NamedTemporaryFile\nasync def run(): return NamedTemporaryFile()",
+            "import os\nasync def run(): return os.path.normpath(name)",
+            "import os\nasync def run(): os.fchmod(sock.fileno(), mode)",
+            "import os\nos.path.realpath = other\nasync def run(): return os.path.realpath(name)",
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(self.analyze(source)["functions"][0]["observations"], [])
+
     def test_filesystem_never_infers_unknown_receivers_or_shadowed_names(self):
         for source in [
             "async def run(open): open(name)",

@@ -42,7 +42,7 @@ test('source review detects missing, repeated and reclassified thread callbacks 
     ],
     summary: { affectedOwners: 0, distinctScoredSourceCalls: 0 }
   };
-  assert.equal(checkBlockingReview('starlette', scoring).excludedCallbacks, 2);
+  assert.equal(checkBlockingReview('starlette', scoring, 'python-scoped-nine-v11').excludedCallbacks, 2);
   for (const change of [
     rows => { rows[1] = rows[0]; },
     rows => { rows[0].observations.pop(); },
@@ -52,6 +52,27 @@ test('source review detects missing, repeated and reclassified thread callbacks 
   ]) {
     const copy = structuredClone(scoring);
     change(copy.functions);
-    assert.throws(() => checkBlockingReview('starlette', copy), /blocking paths changed/);
+    assert.throws(() => checkBlockingReview('starlette', copy, 'python-scoped-nine-v11'), /blocking paths changed/);
   }
+});
+
+test('FastAPI fallback path is required only under the reviewed extended filesystem policy', () => {
+  const file = 'fastapi/routing.py';
+  const member = '_FrontendStaticFiles._fallback_response';
+  const scoring = {
+    functions: Array.from({ length: 80 }, () => ({ file, eligible: true, affected: false, observations: [] })),
+    summary: { affectedOwners: 0, distinctScoredSourceCalls: 0 }
+  };
+  const review = version => checkBlockingReview('fastapi', scoring, 'python-scoped-nine-v' + version);
+  assert.equal(review(10).scoredSites, 0);
+  assert.throws(() => review(11), /blocking paths changed/);
+  assert.throws(() => review(12), /Unreviewed ruleset/);
+  scoring.functions[0] = { file, member, eligible: true, affected: true, observations: [{
+    classification: 'scored-signal', executionContext: 'async-body', target: 'os.path.realpath',
+    path: [{ file, member, line: 2172 }, { file, member: '_FrontendStaticFiles._get_resolved_directory', line: 2089 },
+      { file, member: '_get_resolved_absolute_path', line: 2034 }]
+  }] };
+  scoring.summary = { affectedOwners: 1, distinctScoredSourceCalls: 1 };
+  assert.equal(review(11).scoredSites, 1);
+  assert.throws(() => review(10), /blocking paths changed/);
 });
