@@ -38,7 +38,7 @@ jobs:
       - name: Verify bundled Python before publication
         run: |
           python -m unittest discover -s ../python/tests -v
-          node --test ../../shared/source-facts/conformance.test.mjs ../python/tests/calibration-policy.test.mjs
+          node --test ../../shared/source-facts/conformance.test.mjs ../python/tests/calibration-policy.test.mjs ../python/tests/application-corpus.test.mjs
           node ../python/package-smoke.mjs
       - name: Publish stable or opt-in preview
         shell: bash
