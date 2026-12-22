@@ -4,10 +4,10 @@ Use the tool version in validated evidence. Node.js 20+ and Python 3.12 are requ
 
 ## Installation and scope
 
-Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for pins and historical imports. The published `codetestament@0.8.0` default includes adapter 0.15.0. For the local nine-dimension candidate use the matching archive and explicit selection.
+Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for pins and historical imports. The published `codetestament@0.9.11` default includes adapter 0.27.0 and supports all nine dimensions. The helper uses the registry for unpinned projects.
 
 ```sh
-node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml --npm-tool codetestament@0.9.11 --npm-package <path-to-codetestament-0.9.11.tgz>
+node <skill>/scripts/run-scorecard.mjs --repo <repo> --ecosystem python --entry-point pyproject.toml
 ```
 
 ## Python 0.27.0 synchronous HTTP and PostgreSQL calls

@@ -6,7 +6,7 @@
   "preferredEvidenceSchema": 3,
   "source": {
     "repository": "sean-m-cooper/CodeTestament",
-    "revision": "b59a20a7ac2518648ae150101eb7fe788a0db88e"
+    "revision": "f7cc83920af47df07f56315f4b84039f47961b36"
   },
   "analyzers": {
     "dotnet": {
@@ -27,7 +27,7 @@
     },
     "python": {
       "package": "codetestament (bundled codetestament-python)",
-      "preferredVersion": "0.15.0",
+      "preferredVersion": "0.27.0",
       "testedVersions": [
         "0.2.0-experimental",
         "0.3.0-experimental",
@@ -56,11 +56,12 @@
         "0.26.0",
         "0.27.0"
       ],
-      "requiresLocalPackage": false
+      "requiresLocalPackage": false,
+      "sourceRevision": "f7cc83920af47df07f56315f4b84039f47961b36"
     },
     "javascript-typescript": {
       "package": "codetestament",
-      "preferredVersion": "0.8.0",
+      "preferredVersion": "0.9.11",
       "testedVersions": [
         "0.5.1",
         "0.6.0-preview.3",
@@ -82,7 +83,7 @@
         "0.9.10",
         "0.9.11"
       ],
-      "sourceRevision": "b59a20a7ac2518648ae150101eb7fe788a0db88e"
+      "sourceRevision": "f7cc83920af47df07f56315f4b84039f47961b36"
     },
     "rust": {
       "package": "codetestament (bundled codetestament-rust)",
@@ -91,15 +92,15 @@
         "0.1.0"
       ],
       "requiresLocalPackage": false,
-      "sourceRevision": "b59a20a7ac2518648ae150101eb7fe788a0db88e"
+      "sourceRevision": "f7cc83920af47df07f56315f4b84039f47961b36"
     }
   },
-  "evidenceToolVersion": "0.8.0",
+  "evidenceToolVersion": "0.9.11",
   "defaults": {
-    "npm": "codetestament@0.8.0",
+    "npm": "codetestament@0.9.11",
     "dotnet": "CodeTestament.Scorecard@2.5.1",
-    "javascript-typescript": "codetestament@0.8.0",
-    "rust": "codetestament@0.8.0"
+    "javascript-typescript": "codetestament@0.9.11",
+    "rust": "codetestament@0.9.11"
   },
   "installations": {
     "npm": [
@@ -689,7 +690,7 @@
             "version": "0.1.0"
           }
         },
-        "requiresLocalPackage": true,
+        "requiresLocalPackage": false,
         "expectedNameOption": true,
         "supportsDependencyMetadata": true
       }

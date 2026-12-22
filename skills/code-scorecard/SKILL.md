@@ -11,7 +11,7 @@ The analyzer owns deterministic analysis, schemas, scores, comparison, gates and
 
 ## Generate evidence
 
-Published defaults are `codetestament@0.8.0` for JS/TS, `codetestament@0.8.0` for Python (adapter `0.15.0`) and Rust (adapter `0.1.0`), and `CodeTestament.Scorecard@2.5.1` for .NET. Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for exact repository pins, local archives, and historical imports. A new brand does not change scores or authorize rewriting baselines. CMAI codes and existing annotations remain valid.
+Published defaults are `codetestament@0.9.11` for JS/TS, `codetestament@0.9.11` for Python (adapter `0.27.0`) and Rust (adapter `0.1.0`), and `CodeTestament.Scorecard@2.5.1` for .NET. Follow [package selection and migration](bootstrap.md#package-selection-and-codetestament-migration) for exact repository pins, local archives, and historical imports. A new brand does not change scores or authorize rewriting baselines. CMAI codes and existing annotations remain valid.
 
 Use [bootstrap.md](bootstrap.md) and `scripts/run-scorecard.mjs`. The helper discovers nested entry points, honors compatible exact repository pins, installs isolated tested tools, generates fresh evidence and validates it with CodeTestament's packaged schemas. The supported schemas and tested versions live in [compatibility.json](compatibility.json). Never automatically upgrade to `latest` or change a repository pin.
 
@@ -93,7 +93,7 @@ In 0.6.x and earlier, `architecture.dependencyGraph` is unscored. Report selecte
 
 ## Rust evidence
 
-For Cargo.toml crates/workspaces, read [Rust setup, scoring and reporting](rust.md). Rust adapter 0.1.0 ships in npm 0.8.0. Preserve unavailable dimensions, macro/cfg limits and the actual scored count.
+For Cargo.toml crates/workspaces, read [Rust setup, scoring and reporting](rust.md). Rust adapter 0.1.0 ships in npm 0.9.11. Preserve unavailable dimensions, macro/cfg limits and the actual scored count.
 
 ## Python scores and review evidence
 
