@@ -118,7 +118,7 @@ public static class DependencyProbe
             outdatedOutput,
             aspireProjects,
             frameworkCompatibility);
-        AddOutdatedFindings(outdatedOutput, aspireProjects, frameworkCompatibility, findings);
+        AddOutdatedFindings(outdatedOutput, aspireProjects, frameworkCompatibility, compatibilityAssessment, findings);
         var deprecated = CountDeprecatedPackages(deprecatedOutput, findings);
         if (PackageReport.IsJson(vulnerableOutput))
         {
@@ -345,17 +345,22 @@ public static class DependencyProbe
     }
 
     private static void AddOutdatedFindings(string output, IReadOnlySet<string> aspireProjects,
-        IReadOnlyDictionary<OutdatedPackageUpgrade, bool>? compatibility, ICollection<Finding> findings)
+        IReadOnlyDictionary<OutdatedPackageUpgrade, bool>? compatibility, PackageCompatibilityAssessment? candidates,
+        ICollection<Finding> findings)
     {
         if (!PackageReport.IsJson(output)) return;
         foreach (var package in PackageReport.Parse(output))
         {
             var assessment = AssessOutdatedPackage(package.Upgrade, aspireProjects, compatibility);
-            findings.Add(CreateOutdatedFinding(package, assessment));
+            var aligned = candidates?.AlignedVersions.GetValueOrDefault(package.Upgrade);
+            if (assessment == OutdatedAssessment.Compatible && aligned != null &&
+                FrameworkReleaseLine.Normalize(package.ResolvedVersion) == FrameworkReleaseLine.Normalize(aligned))
+                assessment = OutdatedAssessment.CurrentOnReleaseLine;
+            findings.Add(CreateOutdatedFinding(package, assessment, aligned));
         }
     }
 
-    private enum OutdatedAssessment { NoCandidate, Aspire, NotAssessed, Unknown, Compatible, Incompatible }
+    private enum OutdatedAssessment { NoCandidate, Aspire, NotAssessed, Unknown, Compatible, Incompatible, CurrentOnReleaseLine }
 
     private static OutdatedAssessment AssessOutdatedPackage(OutdatedPackageUpgrade upgrade,
         IReadOnlySet<string> aspireProjects, IReadOnlyDictionary<OutdatedPackageUpgrade, bool>? compatibility)
@@ -371,17 +376,19 @@ public static class DependencyProbe
         return compatible ? OutdatedAssessment.Compatible : OutdatedAssessment.Incompatible;
     }
 
-    private static Finding CreateOutdatedFinding(PackageReport.PackageRow package, OutdatedAssessment assessment)
+    private static Finding CreateOutdatedFinding(PackageReport.PackageRow package, OutdatedAssessment assessment, string? aligned)
     {
         var (disposition, compatibility, explanation) = assessment switch
         {
             OutdatedAssessment.NoCandidate => ("excludedNoReportedCandidate", "notApplicable",
                 "NuGet reported no upgrade candidate under the stable-only query. This does not establish that the package is current, supported or safe; prerelease and unlisted packages may require review."),
             OutdatedAssessment.Aspire => ("excludedAspire", "unknown", "Excluded from outdated scoring by Aspire policy."),
+            OutdatedAssessment.CurrentOnReleaseLine => ("excludedCurrentOnReleaseLine", "compatible",
+                "Installed version is current on the selected release line. The newer major is informational."),
             OutdatedAssessment.Incompatible => ("excludedFrameworkIncompatible", "incompatible",
-                "Latest version is incompatible with this target framework; excluded from scoring."),
+                "Selected candidate is incompatible with this target framework; excluded from scoring."),
             OutdatedAssessment.Compatible => ("included", "compatible",
-                "Latest version has compatible framework assets; review breaking changes before upgrading."),
+                "Selected candidate has compatible framework assets; review breaking changes before upgrading."),
             OutdatedAssessment.Unknown => ("unavailable", "unknown",
                 "Framework compatibility could not be assessed; this is missing evidence, not a confirmed upgrade issue."),
             _ => ("included", "unknown", "Framework compatibility was not assessed in this historical report.")
@@ -389,6 +396,12 @@ public static class DependencyProbe
         var observations = package.Observations();
         observations["scoreDisposition"] = disposition;
         observations["frameworkCompatibility"] = compatibility;
+        if (aligned != null)
+        {
+            observations["candidateSelection"] = "frameworkReleaseLine";
+            observations["latestFrameworkAlignedVersion"] = aligned;
+            explanation = $"Release-line candidate: {aligned}. " + explanation;
+        }
         if (assessment == OutdatedAssessment.NoCandidate) observations["candidateSelection"] = "noReportedStableCandidate";
         return new Finding
         {
@@ -447,11 +460,13 @@ public static class DependencyProbe
     {
         var decision = CalculateDecision(metrics);
         var outdated = metrics.OutdatedCounts.Included;
+        var currentOnLine = findings.Count(f => f.Observations.GetValueOrDefault("scoreDisposition") as string == "excludedCurrentOnReleaseLine");
         var frameworkIncompatible = metrics.OutdatedCounts.FrameworkIncompatible;
         var compatibilityUnknown = metrics.OutdatedCounts.CompatibilityUnknown;
         var basis = $"vulnerableDirect={metrics.VulnerableDirect}, " +
                     $"vulnerableTransitive={metrics.VulnerableTransitive}, " +
                     $"outdated={outdated}, outdatedAspireExcluded={metrics.OutdatedCounts.AspireExcluded}, " +
+                    $"outdatedCurrentOnReleaseLineExcluded={currentOnLine}, " +
                     $"outdatedFrameworkIncompatibleExcluded={frameworkIncompatible.Count}, " +
                     $"outdatedFrameworkCompatibilityUnknown={compatibilityUnknown.Count}, " +
                     $"deprecated={metrics.Deprecated}, unsupportedTFMs={metrics.UnsupportedTfms}, " +
@@ -475,6 +490,7 @@ public static class DependencyProbe
                     vulnerableTransitive = metrics.VulnerableTransitive,
                     outdated,
                     outdatedAspireExcluded = metrics.OutdatedCounts.AspireExcluded,
+                    outdatedCurrentOnReleaseLineExcluded = currentOnLine,
                     outdatedFrameworkIncompatibleExcluded = frameworkIncompatible.Count,
                     outdatedFrameworkCompatibilityUnknown = compatibilityUnknown.Count,
                     frameworkIncompatibleUpgradesExcluded = CreateUpgradeEvidence(frameworkIncompatible),
@@ -507,7 +523,7 @@ public static class DependencyProbe
 
     private static ScoringDecision CalculateDecision(DependencyMetrics metrics)
     {
-        return ScoringDecision.FirstMatch("dotnet/dependencyManagement/package-versions-v2", new()
+        return ScoringDecision.FirstMatch("dotnet/dependencyManagement/package-versions-v3", new()
         {
             ["countingUnit"] = DependencyFindingPopulation.CountingUnit,
             ["vulnerableDirect"] = metrics.VulnerableDirect,

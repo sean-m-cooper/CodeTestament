@@ -101,8 +101,14 @@ public static class PackageFrameworkCompatibility
         cancellationToken.ThrowIfCancellationRequested();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var noCandidates = upgrades.Where(u => HasNoReportedCandidate(u.LatestVersion)).ToArray();
+        var lines = workingDirectory != null && PackageReport.IsJson(commandOutput)
+            ? PackageReport.Parse(commandOutput).DistinctBy(row => row.Upgrade)
+                .ToDictionary(row => row.Upgrade, row => (Major: FrameworkReleaseLine.SelectMajor(row), row.ResolvedVersion))
+            : [];
+        var alignedVersions = new Dictionary<OutdatedPackageUpgrade, string>();
         var groups = upgrades.Where(u => !HasNoReportedCandidate(u.LatestVersion)).GroupBy(upgrade => (upgrade.Package, upgrade.LatestVersion,
-                Context: workingDirectory == null ? "" : NuGetFeedProcess.ContextDirectory(upgrade.Project, workingDirectory)),
+                Context: workingDirectory == null ? "" : NuGetFeedProcess.ContextDirectory(upgrade.Project, workingDirectory),
+                ReleaseMajor: lines.GetValueOrDefault(upgrade).Major),
             StringTupleComparer.OrdinalIgnoreCase).ToList();
         var uniquePackageVersions = groups.Select(group => (group.Key.Package.ToUpperInvariant(), group.Key.Item2.ToUpperInvariant())).Distinct().Count();
         var result = new Dictionary<OutdatedPackageUpgrade, bool>();
@@ -129,6 +135,7 @@ public static class PackageFrameworkCompatibility
             var reasons = new List<string>();
             var entered = false;
             PackageFrameworkSet? frameworks = null;
+            string? alignedVersion = null;
             try
             {
                 await gate.WaitAsync(timeout.Token);
@@ -136,8 +143,13 @@ public static class PackageFrameworkCompatibility
                 if (!Regex.IsMatch(group.Key.Item2, @"^[0-9]+(?:\.[0-9]+){0,3}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$"))
                     reasons.Add("latestVersionUnavailable");
                 else if (workingDirectory != null)
-                    frameworks = await NuGetFeedProcess.FindAsync(group.Key.Context, commandOutput,
-                        group.Key.Package.ToLowerInvariant(), group.Key.Item2.ToLowerInvariant().Split('+')[0], timeout.Token, reasons.Add);
+                {
+                    var response = await NuGetFeedProcess.FindAsync(group.Key.Context, commandOutput,
+                        group.Key.Package.ToLowerInvariant(), group.Key.Item2.ToLowerInvariant().Split('+')[0],
+                        group.Key.ReleaseMajor, timeout.Token, reasons.Add);
+                    alignedVersion = response?.AlignedVersion;
+                    frameworks = response?.Frameworks;
+                }
                 else
                     frameworks = await resolver!.FindAsync(group.Key.Package, group.Key.Item2, timeout.Token, reasons.Add);
             }
@@ -155,13 +167,23 @@ public static class PackageFrameworkCompatibility
             {
                 if (entered) gate.Release();
             }
-            return (Group: group, Frameworks: frameworks, Reasons: reasons);
+            return (Group: group, Frameworks: frameworks, Reasons: reasons, AlignedVersion: alignedVersion);
         }).ToList();
         foreach (var assessment in await Task.WhenAll(tasks))
         {
             var missing = 0;
             foreach (var upgrade in assessment.Group)
             {
+                if (assessment.AlignedVersion is { } aligned)
+                {
+                    alignedVersions[upgrade] = aligned;
+                    if (FrameworkReleaseLine.Normalize(aligned) < FrameworkReleaseLine.Normalize(lines[upgrade].ResolvedVersion))
+                    {
+                        assessment.Reasons.Add("releaseLineBehindInstalledVersion");
+                        missing++;
+                        continue;
+                    }
+                }
                 bool? compatible = assessment.Frameworks == null ? null :
                     assessment.Frameworks.IsFrameworkAgnostic ? true :
                     IsCompatible(upgrade.TargetFramework ?? "", assessment.Frameworks.Frameworks);
@@ -172,7 +194,11 @@ public static class PackageFrameworkCompatibility
                 failures.Add(new(assessment.Group.Key.Package, assessment.Group.Key.Item2,
                     missing, assessment.Reasons.Count > 0 ? assessment.Reasons.Distinct().ToArray() : ["frameworkMetadataUnsupported"]));
         }
-        return new(result, failures, uniquePackageVersions, upgrades.Count, watch.Elapsed.TotalMilliseconds) { NoReportedCandidates = noCandidates };
+        return new(result, failures, uniquePackageVersions, upgrades.Count, watch.Elapsed.TotalMilliseconds)
+        {
+            NoReportedCandidates = noCandidates,
+            AlignedVersions = alignedVersions
+        };
     }
 
     private static IEnumerable<string> SplitLines(string text)
@@ -182,27 +208,27 @@ public static class PackageFrameworkCompatibility
             : text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
     }
 
-    private sealed class StringTupleComparer : IEqualityComparer<(string Package, string Version, string Context)>
+    private sealed class StringTupleComparer : IEqualityComparer<(string Package, string Version, string Context, int? ReleaseMajor)>
     {
         public static readonly StringTupleComparer OrdinalIgnoreCase = new();
 
         public bool Equals(
-            (string Package, string Version, string Context) x,
-            (string Package, string Version, string Context) y)
+            (string Package, string Version, string Context, int? ReleaseMajor) x,
+            (string Package, string Version, string Context, int? ReleaseMajor) y)
         {
-            return StringComparer.OrdinalIgnoreCase.Equals(x.Package, y.Package) &&
+            return x.ReleaseMajor == y.ReleaseMajor && StringComparer.OrdinalIgnoreCase.Equals(x.Package, y.Package) &&
                    StringComparer.OrdinalIgnoreCase.Equals(x.Version, y.Version) && ContextComparer.Equals(x.Context, y.Context);
         }
 
         private static StringComparer ContextComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-        public int GetHashCode((string Package, string Version, string Context) obj)
+        public int GetHashCode((string Package, string Version, string Context, int? ReleaseMajor) obj)
         {
             return HashCode.Combine(
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Package),
                 obj.Version == null
                     ? 0
-                    : StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Version), ContextComparer.GetHashCode(obj.Context));
+                    : StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Version), ContextComparer.GetHashCode(obj.Context), obj.ReleaseMajor);
         }
     }
 }
@@ -217,5 +243,6 @@ public sealed record PackageCompatibilityAssessment(
     int TotalObservations,
     double ElapsedMilliseconds)
 {
+    public IReadOnlyDictionary<OutdatedPackageUpgrade, string> AlignedVersions { get; init; } = new Dictionary<OutdatedPackageUpgrade, string>();
     public IReadOnlyList<OutdatedPackageUpgrade> NoReportedCandidates { get; init; } = [];
 }

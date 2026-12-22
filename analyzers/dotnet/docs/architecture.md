@@ -159,6 +159,10 @@ The unpublished `dotnet-2026-09-14-short-circuit-completion` ruleset recognizes 
 
 The unpublished `dotnet-2026-09-15-package-metadata` ruleset separates explicit no-upgrade-candidate observations from unknown compatibility and adds bounded HTTP range inspection for large packages. `PackageZipDirectory` validates classic ZIP metadata; `PackageMetadataRanges` owns version-consistent range reads and bounded manifest decoding. See the [candidate and metadata policy](../../../shared/scorecard-schema/dependency-metadata-policy.md). Numerical ladders remain unchanged.
 
+## Dependency release lines
+
+`FrameworkReleaseLine` selects the applicable major per NuGet report row from its target framework and resolved package. The metadata helper groups lookups by package, reported version, project settings directory and selected major. It uses the same mapped sources for stable version discovery and asset inspection. The scorecard retains the original feed version and identifies which candidate it assessed. See the [release-line policy](../../../shared/scorecard-schema/dependency-metadata-policy.md#framework-release-lines).
+
 ## Authenticated candidate metadata
 
 CodeTestament 2.4.2 uses a bundled CodeTestament.NuGetFeed process to read per-project NuGet settings and authenticate candidate metadata requests through NuGet.Protocol and NuGet.Credentials. The process boundary keeps NuGet.Frameworks and other client dependencies out of MSBuildLocator's assembly context. Source mapping applies before cache or feed access; lookups group by package/version and project configuration directory. A bounded JSON response contains framework metadata and redacted failure classifications. Existing score ladders and unknown-evidence behavior remain unchanged. See [private feeds](../../../docs/private-nuget-feeds.md).

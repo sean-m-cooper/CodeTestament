@@ -6,7 +6,7 @@
     "version": "2.5.1",
     "ecosystem": "dotnet"
   },
-  "ruleset": "dotnet-2026-12-10-guarded-task-results",
+  "ruleset": "dotnet-2026-12-22-framework-release-lines",
   "scope": "Only listed rules have accuracy labels. Fixture distributions do not establish cross-ecosystem comparability.",
   "accuracy": {
     "errorHandling/emptyCatch": {
