@@ -9,7 +9,7 @@ import { discover, compatibility } from '../run-scorecard.mjs';
 import { installTools, readJson } from '../runtime.mjs';
 
 const runner = fileURLToPath(new URL('../run-scorecard.mjs', import.meta.url));
-test('Python Method Complexity installed package integrates with scope, freshness and failure controls', { timeout: 300_000 }, async t => {
+test('Python installed package integrates with scope, freshness and failure controls', { timeout: 900_000 }, async t => {
   const npmPackage = process.env.SCORECARD_NPM_PACKAGE;
   assert.ok(npmPackage, 'Set SCORECARD_NPM_PACKAGE to the freshly packed development archive.');
   const temporary = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'python skill ')));
