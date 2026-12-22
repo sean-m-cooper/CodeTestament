@@ -273,6 +273,49 @@ async def check(filename):
         self.assertEqual(targets, {"os.unlink", "os.path.exists", "pathlib.Path.read_text",
                                    "pathlib.Path.write_bytes", "builtins.open"})
 
+    def test_two_conditional_routes_to_shared_filesystem_work_preserve_paths_and_charge_once(self):
+        report = self.analyze("""import os
+class Store:
+    async def aload(self, expired):
+        return self.load(expired)
+    def load(self, expired):
+        if expired:
+            return self.create()
+        if self.is_missing:
+            return self.create()
+    def create(self):
+        self.save()
+    def save(self):
+        os.unlink(self.path)
+    async def asave(self):
+        self.save()
+""")
+        summary = report["summary"]
+        self.assertEqual(summary["observationPathsByClassification"], {"scored-signal": 3})
+        self.assertEqual(summary["affectedOwners"], 2)
+        self.assertEqual(summary["distinctScoredSourceCalls"], 1)
+        routes = [[step["line"] for step in obs["path"]] for row in report["functions"] for obs in row["observations"]]
+        self.assertEqual(routes, [[4, 7, 11, 13], [4, 9, 11, 13], [15, 13]])
+
+    def test_eager_socket_setup_and_offloaded_partial_in_the_same_owner(self):
+        report = self.analyze("""import os
+from functools import partial
+from anyio import to_thread
+async def prepare(path, mode):
+    if path:
+        os.stat(path)
+        os.unlink(path)
+        await to_thread.run_sync(partial(os.chmod, path, mode))
+""")
+        self.assertEqual(report["summary"]["affectedOwners"], 1)
+        self.assertEqual(report["summary"]["distinctScoredSourceCalls"], 2)
+        observations = report["functions"][0]["observations"]
+        self.assertEqual([(o["target"], o["executionContext"], o["classification"]) for o in observations], [
+            ("os.stat", "async-body", "scored-signal"),
+            ("os.unlink", "async-body", "scored-signal"),
+            ("os.chmod", "thread-helper-callback", "excluded-execution-context"),
+        ])
+
     def test_filesystem_never_infers_unknown_receivers_or_shadowed_names(self):
         for source in [
             "async def run(open): open(name)",

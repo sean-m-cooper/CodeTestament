@@ -123,6 +123,10 @@ The selection inventory records normalized options and their fingerprint, observ
 
 ## Pinned corpus
 
+The [0.25.0 async source review](../../docs/validation/python-async-blocking.md)
+checks the scored and excluded paths across eight pinned projects.
+It includes a command to compare a new corpus run with the reviewed calls.
+
 The first corpus contains Requests, Starlette, HTTPie, and Django. [The manifest](../../shared/calibration/corpus/python-selection.json) pins Git revisions, package selections, and the explicit Django testing-helper override. The runner verifies clean checkouts, validates facts through the shared engine, checks every retained owner's CC against the original adapter plus the independently implemented, reviewed membership adjustment, and checks that each original owner is retained or explicitly excluded exactly once.
 
 ```powershell
