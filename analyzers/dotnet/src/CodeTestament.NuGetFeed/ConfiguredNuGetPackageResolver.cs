@@ -3,6 +3,7 @@ using NuGet.Configuration;
 using NuGet.Credentials;
 using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
+using NuGet.Versioning;
 
 namespace CodeMetrics.AI.Probes;
 
@@ -42,11 +43,44 @@ internal sealed class ConfiguredNuGetPackageResolver
             ? left.Equals(right)
             : string.Equals(first, second, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
+    private PackageSource[] EligibleSources(string package)
+    {
+        var allowed = mapping.GetConfiguredPackageSources(package);
+        return sources.Where(source => !mapping.IsEnabled || allowed.Contains(source.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
+    }
+
+    internal async Task<string?> LatestStableAsync(string package, int major,
+        CancellationToken cancellationToken, Action<string> reportFailure)
+    {
+        var eligible = EligibleSources(package);
+        if (eligible.Length == 0)
+        {
+            reportFailure(mapping.IsEnabled ? "packageSourceMappingNoMatch" : "noConfiguredPackageSource");
+            return null;
+        }
+
+        using var cache = new SourceCacheContext { NoCache = true };
+        NuGetVersion? latest = null;
+        // codemetrics-ignore: awaitedIoInsideLoop -- query mapped feeds in order within the shared lookup budget.
+        foreach (var source in eligible)
+        {
+            var repository = Repository.Factory.GetCoreV3(source);
+            var metadata = await repository.GetResourceAsync<MetadataResource>(cancellationToken)
+                ?? throw new InvalidOperationException("NuGet version metadata unavailable.");
+            var versions = await metadata.GetVersions(package, includePrerelease: false, includeUnlisted: false,
+                cache, NullLogger.Instance, cancellationToken);
+            foreach (var version in versions ?? [])
+                if (version.Major == major && !version.IsPrerelease && (latest == null || version > latest))
+                    latest = version;
+        }
+        if (latest == null) reportFailure("releaseLineUnavailable");
+        return latest?.ToNormalizedString();
+    }
+
     internal async Task<PackageFrameworkSet?> FindAsync(string package, string version,
         CancellationToken cancellationToken, Action<string> reportFailure)
     {
-        var allowed = mapping.GetConfiguredPackageSources(package);
-        var eligible = sources.Where(source => !mapping.IsEnabled || allowed.Contains(source.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
+        var eligible = EligibleSources(package);
         if (mapping.IsEnabled && eligible.Length == 0)
         {
             reportFailure("packageSourceMappingNoMatch");

@@ -334,11 +334,13 @@ Architecture `findings` and `hotspotCount` describe the complete hotspot populat
 
 If any `dotnet list package` invocation fails, Dependency Management returns `status: "failed"` without a score. Its basis and `dependencyCommands` diagnostics identify the failing arguments, exit code or exception, and a bounded stderr summary.
 
-The CLI requests NuGet JSON output version 1. Missing, malformed, or unsupported reports also fail the dependency probe. Each vulnerable, deprecated, or outdated package occurrence has a finding identifying its project and target framework. `observations` preserves requested/resolved/latest versions when provided, dependency kind, deprecation reasons, suggested alternative package/version range, and vulnerability severities/advisory URLs. Missing metadata remains null. Counts mean package occurrences per project and target framework, not distinct package IDs or advisory counts. Dependency score thresholds are unchanged.
+The CLI requests NuGet JSON output version 1. Missing, malformed, or unsupported reports also fail the dependency probe. Each vulnerable, deprecated, or outdated package occurrence has a finding identifying its project and target framework. `observations` preserves requested/resolved/latest versions when provided, dependency kind, deprecation reasons, suggested alternative package/version range, and vulnerability severities/advisory URLs. Missing metadata remains null. Scoring counts each package ID and resolved version once per category. Exclusion diagnostics count individual project and target framework observations.
 
-Outdated findings distinguish scored candidates, framework-incompatible exclusions, and Aspire exclusions. Framework compatibility can be `compatible`, `incompatible`, or `unknown`; compatible assets do not guarantee an upgrade has no breaking changes. Excluded candidates are informational and do not restore an outdated penalty.
+For modern .NET, the [release-line policy](../../shared/scorecard-schema/dependency-metadata-policy.md#framework-release-lines) checks named Microsoft.Extensions, ASP.NET Core and EF Core packages against the newest stable release for the target framework's major version. For example, a net10.0 project using Microsoft.Extensions.Http 10.0.16 gets an informational finding when 10.0.16 is the latest 10.x and 11.0.1 is available. A project on 10.0.15 still has an outdated package. Changing the SDK alone does not change the target framework.
 
-Outdated-package scoring inspects the reported latest package version's `ref`, `lib`,
+Outdated findings distinguish scored candidates, current release lines, framework-incompatible exclusions, and Aspire exclusions. Framework compatibility can be `compatible`, `incompatible`, or `unknown`; compatible assets do not guarantee an upgrade has no breaking changes. Excluded candidates are informational and do not restore an outdated penalty.
+
+Outdated-package scoring inspects the selected candidate's `ref`, `lib`,
 runtime-library, dependency-group, build, and tool target frameworks. An upgrade is excluded
 when none of those assets are compatible with the consuming project TFM. Each target-framework
 section of a multi-target project is evaluated independently, so a `net10.0`-only package does
@@ -346,8 +348,8 @@ not penalize a `net9.0` target but remains a valid upgrade for a `net10.0` targe
 
 Package metadata is read from the local NuGet cache or the package sources reported by
 `dotnet list package`. Compatibility checks have bounded download size, concurrency, and time.
-If package metadata or a TFM cannot be resolved, the upgrade remains scored rather than being
-silently suppressed. Evidence reports `outdatedFrameworkIncompatibleExcluded`,
+If version selection or compatibility cannot be assessed, Dependency Management is unavailable.
+Evidence reports `outdatedCurrentOnReleaseLineExcluded`, `outdatedFrameworkIncompatibleExcluded`,
 `outdatedFrameworkCompatibilityUnknown`, and the corresponding package/project/TFM details.
 Vulnerability and deprecation checks are unaffected.
 

@@ -12,8 +12,8 @@ internal static class NuGetFeedProcess
             ? Path.GetDirectoryName(Path.GetFullPath(project, root))!
             : Path.GetFullPath(root);
 
-    internal static async Task<PackageFrameworkSet?> FindAsync(string directory, string commandOutput,
-        string package, string version, CancellationToken cancellationToken, Action<string> reportFailure)
+    internal static async Task<PackageFeedResponse?> FindAsync(string directory, string commandOutput,
+        string package, string version, int? releaseMajor, CancellationToken cancellationToken, Action<string> reportFailure)
     {
         var helper = Path.Combine(AppContext.BaseDirectory, "NuGetFeedHelper", "CodeTestament.NuGetFeed.dll");
         if (!File.Exists(helper))
@@ -38,7 +38,7 @@ internal static class NuGetFeedProcess
         {
             var sources = PackageSourceParser.Parse(commandOutput);
             var request = new PackageFeedRequest(directory,
-                sources.HttpSources.Select(uri => uri.AbsoluteUri).Concat(sources.LocalSources).ToArray(), package, version);
+                sources.HttpSources.Select(uri => uri.AbsoluteUri).Concat(sources.LocalSources).ToArray(), package, version, releaseMajor);
             var stdout = ReadBoundedAsync(process.StandardOutput, cancellationToken);
             var stderr = ReadBoundedAsync(process.StandardError, cancellationToken);
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request).AsMemory(), cancellationToken);
@@ -51,7 +51,7 @@ internal static class NuGetFeedProcess
             }
             var response = JsonSerializer.Deserialize<PackageFeedResponse>(await stdout) ?? throw new InvalidDataException();
             foreach (var reason in response.Reasons) reportFailure(reason);
-            return response.Frameworks;
+            return response;
         }
         finally
         {
