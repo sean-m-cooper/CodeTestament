@@ -16,7 +16,7 @@ const ecosystems = Object.keys(compatibility.analyzers);
 const within = (root, file) => { const relative = path.relative(root, file); return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep); };
 
 /** Prefer a containing solution/workspace; search nested layouts only where no entry point covers that ecosystem. */
-export function discover(root, ecosystem) {
+export function discover(root, ecosystem, allowSetupCfg = true) {
   function visit(directory) {
     const entries = fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'));
     const files = entries.filter(entry => entry.isFile()).map(entry => path.join(directory, entry.name));
@@ -24,6 +24,10 @@ export function discover(root, ecosystem) {
     const candidates = ecosystem === 'dotnet' ? (solutions.length ? solutions : files.filter(file => /\.csproj$/i.test(file)))
       : files.filter(file => path.basename(file) === (ecosystem === 'python' ? 'pyproject.toml' : ecosystem === 'rust' ? 'Cargo.toml' : 'package.json'));
     if (candidates.length) return candidates;
+    if (allowSetupCfg && ecosystem === 'python') {
+      const cfg = files.find(file => path.basename(file) === 'setup.cfg');
+      if (cfg && fs.statSync(cfg).size <= 2 * 1024 * 1024 && /^\s*install_requires\s*=/mi.test(fs.readFileSync(cfg, 'utf8'))) return [cfg];
+    }
     return entries.filter(entry => entry.isDirectory() && !excluded.has(entry.name) && !fs.existsSync(path.join(directory, entry.name, '.git')))
       .flatMap(entry => visit(path.join(directory, entry.name)));
   }
@@ -55,11 +59,14 @@ export async function execute(options) {
     explicit = fs.realpathSync.native(path.resolve(root, options['entry-point']));
     if (!within(root, explicit)) throw new Error('Entry point must be inside --repo.');
     const ecosystem = /\.csproj$|\.slnx?$/i.test(explicit) ? 'dotnet' : path.basename(explicit) === 'package.json' ? 'javascript-typescript'
-      : path.basename(explicit) === 'Cargo.toml' ? 'rust' : path.basename(explicit) === 'pyproject.toml' || /\.pyi?$/.test(explicit) || (options.ecosystem === 'python' && fs.statSync(explicit).isDirectory()) ? 'python' : undefined;
+      : path.basename(explicit) === 'Cargo.toml' ? 'rust' : ['pyproject.toml', 'setup.cfg'].includes(path.basename(explicit)) || /\.pyi?$/.test(explicit) || (options.ecosystem === 'python' && fs.statSync(explicit).isDirectory()) ? 'python' : undefined;
     if (!ecosystem || !selected.includes(ecosystem)) throw new Error('Entry point does not match the requested ecosystem.');
     selected = [ecosystem];
   }
-  const candidates = Object.fromEntries(selected.map(ecosystem => [ecosystem, explicit ? [explicit] : discover(root, ecosystem)]));
+  const selectedNpm = options['npm-tool'] ?? compatibility.defaults.npm;
+  const setupCfg = options.discover || compatibility.installations.npm.some(item =>
+    item.package + '@' + item.version === selectedNpm && item.supportsPythonSetupCfg);
+  const candidates = Object.fromEntries(selected.map(ecosystem => [ecosystem, explicit ? [explicit] : discover(root, ecosystem, Boolean(setupCfg))]));
   if (options.discover) return { candidates };
   for (const [ecosystem, entries] of Object.entries(candidates))
     if (entries.length > 1) throw new Error(`Ambiguous ${ecosystem} scope; pass --entry-point. Candidates: ${entries.join(', ')}`);
@@ -69,8 +76,8 @@ export async function execute(options) {
   if (dotnetSdk !== undefined && (options.existing || !scopes.some(scope => scope.ecosystem === 'dotnet')))
     throw new Error('--dotnet-sdk requires a fresh .NET analysis.');
   if (scopes.some(scope => scope.ecosystem === 'python')) {
-    if (options.existing && (options['python-coverage-json'] || options['python-collection-manifest']))
-      throw new Error('Historical Python evidence cannot be rebound to new coverage inputs. Run a fresh analysis instead.');
+    if (options.existing && (options['python-advisories-json'] || options['python-coverage-json'] || options['python-collection-manifest']))
+      throw new Error('Historical Python evidence cannot be rebound to new coverage inputs or advisory snapshots. Run a fresh analysis instead.');
   } else if (Object.keys(options).some(key => key === 'python' || key.startsWith('python-')))
     throw new Error('Python options require a selected Python entry point.');
   if ((options.existing || options.baseline) && scopes.length !== 1) throw new Error('--existing and --baseline require one ecosystem/entry point.');
@@ -118,7 +125,7 @@ export async function execute(options) {
           if (!fs.existsSync(tooling.python)) throw new Error('The selected npm package does not contain its tested Python command. Use a supported package containing Python.');
           args.push('--project', scope.entryPoint);
           if (options.python) args.push('--python', path.resolve(root, options.python));
-          for (const flag of ['coverage-json', 'collection-manifest'])
+          for (const flag of ['coverage-json', 'collection-manifest', 'advisories-json'])
             if (options['python-' + flag]) args.push('--' + flag, path.resolve(root, options['python-' + flag]));
           for (const flag of ['include', 'exclude', 'test-path', 'production-path'])
             for (const value of options['python-' + flag] ?? []) args.push('--' + flag, value);
@@ -205,7 +212,7 @@ export async function execute(options) {
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const strings = ['repo', 'entry-point', 'ecosystem', 'configuration', 'coverage', 'tsconfig', 'cache', 'npm-package', 'dotnet-package', 'evidence-package', 'npm-tool', 'dotnet-tool', 'dotnet-sdk', 'existing', 'baseline', 'fail-on-new', 'max-score-drop', 'timeout-seconds', 'python', 'python-coverage-json', 'python-collection-manifest'];
+    const strings = ['repo', 'entry-point', 'ecosystem', 'configuration', 'coverage', 'tsconfig', 'cache', 'npm-package', 'dotnet-package', 'evidence-package', 'npm-tool', 'dotnet-tool', 'dotnet-sdk', 'existing', 'baseline', 'fail-on-new', 'max-score-drop', 'timeout-seconds', 'python', 'python-coverage-json', 'python-collection-manifest', 'python-advisories-json'];
     const { values } = parseArgs({ options: { ...Object.fromEntries(strings.map(key => [key, { type: 'string' }])),
       ...Object.fromEntries(['include', 'exclude', 'test-path', 'production-path'].map(key => ['python-' + key, { type: 'string', multiple: true }])),
       ...Object.fromEntries(['include-tests', 'include-generated', 'include-support'].map(key => ['python-' + key, { type: 'boolean' }])),

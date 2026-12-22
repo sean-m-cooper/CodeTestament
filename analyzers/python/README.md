@@ -1,40 +1,52 @@
 # CodeTestament Python Analyzer
 
-> Stable release: `codetestament@0.7.0`. Use this exact version;
-> existing CodeMetrics.AI/codemetrics-ai installations remain supported.
-> See the [migration guide](../../docs/codetestament-migration.md).
-
-Source analyzer for Python 3.12, using only the standard library. It parses files without importing or executing the target project. No package installation or target build is required.
-
-This is **not a full Python scorecard**. The packaged `codetestament-python` CLI now wraps function-complexity [source facts](../../shared/source-facts/README.md) in standard scorecard evidence v3. Method Complexity uses the accepted [complexity policy](METHOD_COMPLEXITY.md); adapter 0.15.0 also scores [Async/Blocking Usage](ASYNC_SCORING.md) when production async implementations exist. The other seven dimensions remain unavailable, including Error Handling. There is no CSV. Any aggregate is a partial assessment with the actual number of scored dimensions: at most 2/9, or 1/9 for synchronous-only code. The canonical code-scorecard skill uses the published stable CodeTestament package by default, while honoring supported legacy pins.
+The final public package `codetestament@0.9.11` bundles Python adapter **0.27.0**.
+It supports [nine scoped dimensions](SCORING.md) with Python 3.12 and Node.js 20+.
+The earlier 0.8.0 distribution retains adapter 0.15.0 and its two possible scores.
 
 ## Packaged evidence workflow
 
-The packaged [Async/Blocking Usage policy](ASYNC_SCORING.md) now applies
-the owner-rate ladder to production async implementations, preserving documented
-choices and explicit unresolved evidence. Adapter 0.15.0 embeds helper paths and scoring contributions in the v3
-contract. Error Handling remains unscored.
+From a Python project root, run the published commands with fresh output paths.
 
-The standalone [behavior reviewers](BEHAVIOR_REVIEW.md) add bounded handler dispositions and local synchronous-helper paths for async analysis. They include a curated accuracy harness and pinned-corpus validation. Async helper paths and scoring now ship in 0.15.0. The standalone handler dispositions and continuation extensions are not packaged; Error Handling remains unscored.
-
-The standalone [handler-continuation extension](ERROR_HANDLING_CONTINUATIONS.md) follows explicit returns/raises after enclosing branches and links narrowly retained defaults. It preserves the original disposition evidence and remains unscored. Packaged async scoring is a separate extension.
-
-The published `codetestament` package bundles the Python scripts, shared population engine, and canonical evidence validator. This delivery does not create a separate PyPI distribution. The canonical package independently recomputes the standalone async owner-rate arithmetic. Node.js 20+ and Python 3.12 are required. The stable package is version `codetestament@0.7.0`, with Python adapter version `0.15.0`. The existing stable `codemetrics-ai@0.5.0` does not contain Python support. There is no separate PyPI package.
-
-```powershell
-npm exec --yes --package=codetestament@0.7.0 -- codetestament-python --project E:/repos/my-python-project/pyproject.toml --scorecard-output evidence.json
-npm exec --yes --package=codetestament@0.7.0 -- codetestament-evidence --input evidence.json --inspect-output inspection.json
+```sh
+npx --yes --package=codetestament@0.9.11 codetestament-python --project ./pyproject.toml --scorecard-output evidence.json
+npx --yes --package=codetestament@0.9.11 codetestament-evidence --input evidence.json --inspect-output inspection.json
 ```
 
-For repository development, invoke `node analyzers/javascript-typescript/dist/python-cli.js` after `npm run build --prefix analyzers/javascript-typescript`. Entry points can be directories, `pyproject.toml`, `.py`, or `.pyi` files. A manifest selects its directory without executing or interpreting build configuration. Paths in findings are relative to the selected directory, or a selected file's parent. Windows uses `py -3.12`; other platforms use `python3`. Pass `--python` with an absolute Python 3.12 executable path to override. The interpreter runs isolated from project startup hooks and imports only the packaged analyzer and standard library. Target code is never imported or executed.
+To build from source, start in the CodeTestament repository root. Build the package with the Rust WASI target installed, then run the local CLI.
+
+```sh
+npm ci --prefix analyzers/javascript-typescript
+npm run build --prefix analyzers/javascript-typescript
+node analyzers/javascript-typescript/dist/python-cli.js --project ./pyproject.toml --scorecard-output evidence.json
+node analyzers/javascript-typescript/dist/evidence-cli.js --input evidence.json --inspect-output inspection.json
+```
+
+The analyzer parses source without importing the project, installing its dependencies or running tests.
+It reads static dependency declarations, recognized README files and test definitions separately.
+Test discovery respects path filters. The `--include-tests` flag additionally includes test bodies
+in review evidence. They remain outside production populations. Use an unfiltered directory
+or manifest for project-wide results.
+
+For repository development, invoke `node analyzers/javascript-typescript/dist/python-cli.js` after `npm run build --prefix analyzers/javascript-typescript`. Entry points can be directories, `pyproject.toml`, `setup.cfg`, `.py`, or `.pyi` files. A manifest selects its directory without executing or interpreting build configuration. Paths in findings are relative to the selected directory, or a selected file's parent. Windows uses `py -3.12`; other platforms use `python3`. Pass `--python` with an absolute Python 3.12 executable path to override. The interpreter runs isolated from project startup hooks and imports only the packaged analyzer, its bundled PyPA parser and the standard library. Target code is never imported or executed.
 
 `--scorecard-output` is required and must name a new `.json` file. Existing files are never overwritten. `--run-id` and `--audit-id` accept caller-supplied UUIDs; otherwise fresh IDs are generated. A complete selection exits 0 even when empty; parser/runtime/read/review failures exit 2 with incomplete evidence where the entry point and output are valid. Invalid CLI paths/options can fail before evidence is written. No previous output is reused.
 
-The evidence embeds facts at `dimensions.codeQuality.sourceFacts`. Its `methodComplexity` contains the production population, policy, and per-function contributions supporting the dimension `score`. Historical evidence retains its original `experimentalPreview`. `codeQuality.duplication` contains exact-body review groups and explicit exclusions under the same run/audit IDs. `codeQuality.coverageReview` contains optional line-coverage/CRAP evidence, with missing, conditional, and source-bound observations kept distinct. One informational finding is emitted per duplicate group, with every occurrence in its observations. Code Quality is scored as Method Complexity when production implementations are available, skipped when none are eligible, and failed on incomplete analysis; Async/Blocking Usage is scored for nonempty production async populations; the other seven dimensions are unsupported. CC ≥ 10 produces informational review findings. `population.members` counts selected implementations; the schema-required `types: 0` is explicitly unmeasured, not an absence-of-classes claim. Filters count observed files; pruned directories do not imply enumerated file counts.
+The reader validates source facts, measurements and all scored decisions against evidence v3.
+It recomputes dimension scores and rejects stale IDs and inconsistent populations.
+Compare runs only with matching versions, selection, ruleset and availability.
+A baseline from 0.16.0 or earlier needs a fresh run. Historical imports keep their original scope.
 
-The shared validator checks the v3 envelope and embedded facts, recomputes the score and contributions, and rejects invented dimension scores, inconsistent populations, and mismatched expected run IDs. Incomplete results have no usable score or findings. Historical imports remain historical. Matching supported versions, policies, selections, and scopes can compare available Method Complexity and Async/Blocking Usage scores and apply score-drop gates. Historical previews, empty eligible populations, and incomplete evidence cannot gate. Informational SARIF export is supported.
+The complexity component remains in `codeQuality.methodComplexity.population`. Statement
+contributions are in `codeQuality.decompositionPopulation`. The handler score uses
+[bounded dispositions](BEHAVIOR_REVIEW.md) and [continuations](ERROR_HANDLING_CONTINUATIONS.md).
+The standalone reports retain their own review-only contracts. The scorecard embeds
+the empty-handler subset in `architecture.projectMetrics.modules[].emptyHandlers`.
+Use `scoringDecision.inputs` for counts and inspect the findings before recommending a change.
 
-The CLI accepts the same selection flags described below. In the skill helper, prefix selection flags with `python-`, for example `--python-include 'src/**'`, and pass `--ecosystem python` for an explicit directory scope. The helper installs the exact registry default (or accepts `--npm-package <local-archive.tgz>` for local development) and writes a fresh run directory with validated inspection. Python's packaged adapter version is `0.15.0`, independently of the enclosing npm version and unchanged source-facts producer `0.4.0-experimental`.
+The skill uses its published registry pin by default. To use this candidate, pass
+`--npm-tool codetestament@0.9.11 --npm-package <local-archive.tgz>` to the helper.
+The Python source-facts producer remains `0.4.0-experimental`.
 
 ## Optional coverage review and explicit collection
 
@@ -42,15 +54,15 @@ The [coverage and CRAP review](COVERAGE.md) imports coverage.py JSON through `co
 
 ## Raw source-facts workflow
 
-The packaged [callback adapter reviewer](ASYNC_ADAPTERS.md) adds `functools.partial` construction/reference context and narrow `sync_to_async` decorator links. It preserves all packaged measurements and scores. Adapter 0.14.0 embeds it at `dimensions.performanceAsync.adapterReview` for the companion skill; This report remains review evidence; adapter 0.15.0 adds the separate async score. Error Handling remains unscored.
+The packaged [callback adapter reviewer](ASYNC_ADAPTERS.md) adds `functools.partial` construction/reference context and narrow `sync_to_async` decorator links. It preserves all packaged measurements and scores. Adapter 0.14.0 embeds it at `dimensions.performanceAsync.adapterReview` for the companion skill; This report remains review evidence; adapter 0.15.0 adds the separate async score. In 0.15.0 Error Handling is unscored.
 
 The packaged [exception-handler reviewer](ERROR_HANDLING.md) records handler bodies, local documentation, and owned control-transfer syntax without scores. Its first pinned corpus study includes import probes, deliberate fallback paths, and framework exception dispatch. The adapter embeds it at `dimensions.errorHandling.review`, and the skill presents category counts and source context. Python's Error Handling dimension remains unavailable as a score.
 
 The packaged [exception-context reviewer](ERROR_HANDLING_CONTEXT.md) adds surrounding try/else/finally structure, nearby statements and prose, and narrowly recognized source patterns with an explicit unresolved category. It preserves the original handler observations and all scores. The adapter embeds context at `dimensions.errorHandling.contextReview`; the skill reports recognized shapes and unresolved cases without grading them.
 
-The packaged [raise/chaining reviewer](ERROR_HANDLING_TRANSFERS.md) records owned raise expressions and causes, including explicit `from None`, and adds conservative one-statement patterns. It preserves existing context and scores. The adapter embeds it at `dimensions.errorHandling.transferReview`; the skill reports raise/cause syntax and conservative patterns without grading them. Error Handling stays unscored.
+The packaged [raise/chaining reviewer](ERROR_HANDLING_TRANSFERS.md) records owned raise expressions and causes, including explicit `from None`, and adds conservative one-statement patterns. It preserves existing context and scores. The adapter embeds it at `dimensions.errorHandling.transferReview`; the skill reports raise/cause syntax and conservative patterns without grading them. Handler transfer shapes receive no independent grade.
 
-The packaged [decomposition reviewer](DECOMPOSITION.md) measures owned statements and block nesting as separate unscored evidence. Its first corpus study covers Requests, Starlette, HTTPie, and Django. It is embedded at `dimensions.codeQuality.decomposition` and presented by the skill without grades or automatic extraction recommendations.
+The packaged [decomposition reviewer](DECOMPOSITION.md) measures owned statements and block nesting separately. Its first corpus study covers Requests, Starlette, HTTPie, and Django. It is embedded at `dimensions.codeQuality.decomposition` and feeds the statement component in 0.27.0. Nesting stays informational.
 
 From the repository root (Python 3.12 required):
 
@@ -85,11 +97,11 @@ An irrefutable wildcard/capture case contributes no case increment. `else`, `fin
 
 Discovery inventories `.py` and `.pyi` files; standard dependency/cache/build directories listed in output scope are pruned and recorded. Their contents are not enumerated, so pruned-directory entries are not counts of unseen files. Symlinks and directory junctions are excluded. Selected files over 2 MiB and inventories exceeding 10,000 files fail explicitly. Python encoding declarations are honored. IDs hash relative POSIX file path, line, native parser column, and node kind. Native columns are used only inside opaque IDs; public locations are one-based lines. Changing source positions changes identities.
 
-Syntax parsing is not semantic validation or compilation. Missing coverage, maintainability, dependency, architecture, and other scorecard measurements stay unsupported. Python 3.13+ grammar is not claimed by this 3.12 proof.
+Syntax parsing is not semantic validation or compilation. The raw facts contain no maintainability or project grades. The packaged adapter adds separate measurements. Only Python 3.12 grammar is supported.
 
 ## Population policy: `python/source-selection-v1`
 
-Python emits **source-facts v2** with a machine-readable selection inventory and per-function population. JS/TS continues to emit v1 facts internally; its scoring is unchanged. The source-facts producer remains `0.4.0-experimental`; the packaged scoring wrapper is `0.15.0`.
+Python emits **source-facts v2** with a machine-readable selection inventory and per-function population. JS/TS continues to emit v1 facts internally; its scoring is unchanged. The source-facts producer remains `0.4.0-experimental`; the development scoring wrapper is `0.27.0`.
 
 The scored population comprises selected production **candidates**, not a verified installed-package or reachable-code population. The following rules make that selection inspectable:
 
@@ -117,6 +129,10 @@ py -3.12 analyzers/python/source_facts.py E:/repos/my-project --include-tests --
 The selection inventory records normalized options and their fingerprint, observed files with disposition/reason, pruned directories, and excluded declaration IDs. Successfully read source has a SHA-256 of decoded text with normalized newlines, encoded as UTF-8. Excluded unread files have a null digest. A selected parse/read failure makes the document incomplete; files outside the declared selection do not fail that selection. A selected population with no implementation bodies has no score. Generated markers are comment tokens, so matching text inside strings/docstrings does not exclude a file. Markers are a convention, not proof that a generated file has never been edited.
 
 ## Pinned corpus
+
+The [0.25.0 async source review](../../docs/validation/python-async-blocking.md)
+checks the scored and excluded paths across eight pinned projects.
+It includes a command to compare a new corpus run with the reviewed calls.
 
 The first corpus contains Requests, Starlette, HTTPie, and Django. [The manifest](../../shared/calibration/corpus/python-selection.json) pins Git revisions, package selections, and the explicit Django testing-helper override. The runner verifies clean checkouts, validates facts through the shared engine, checks every retained owner's CC against the original adapter plus the independently implemented, reviewed membership adjustment, and checks that each original owner is retained or explicitly excluded exactly once.
 
@@ -147,9 +163,9 @@ Collection integration checks require coverage.py 7.6.1 in a Python 3.12 environ
 
 The packaged [call/return reviewer](ERROR_HANDLING_OPERATIONS.md) adds owned operation syntax and an input unresolved-suite inventory at `dimensions.errorHandling.operationReview`. These observations stay unscored and do not prove logging, recovery, or runtime execution.
 
-The packaged [Async/Blocking Usage reviewer](ASYNC_USAGE.md) adds async-body populations, conservative blocking-call candidates, thread-helper syntax, and explicit unresolved/deferred evidence. Its pinned Starlette/Django study preserves existing scores and handler observations. It is embedded at `dimensions.performanceAsync.review` in adapter 0.14.0; This report remains review evidence; adapter 0.15.0 adds the separate async score. Error Handling remains unscored.
+The packaged [Async/Blocking Usage reviewer](ASYNC_USAGE.md) adds async-body populations, conservative blocking-call candidates, thread-helper syntax, and explicit unresolved/deferred evidence. Its pinned Starlette/Django study preserves existing scores and handler observations. It is embedded at `dimensions.performanceAsync.review` in adapter 0.14.0; This report remains review evidence; adapter 0.15.0 adds the separate async score. In 0.15.0 Error Handling is unscored.
 
-The packaged [async call-context reviewer](ASYNC_CONTEXT.md) adds reason/shape inventories and conservative local callback/stored-wrapper source links. It preserves the original async rows and scores; adapter 0.14.0 embeds this additional report at `dimensions.performanceAsync.contextReview` for the skill. This report remains review evidence; adapter 0.15.0 adds the separate async score. Error Handling remains unscored.
+The packaged [async call-context reviewer](ASYNC_CONTEXT.md) adds reason/shape inventories and conservative local callback/stored-wrapper source links. It preserves the original async rows and scores; adapter 0.14.0 embeds this additional report at `dimensions.performanceAsync.contextReview` for the skill. This report remains review evidence; adapter 0.15.0 adds the separate async score. In 0.15.0 Error Handling is unscored.
 
 
 ## Async scoring contract (0.15.0)
@@ -162,5 +178,5 @@ are consistency checks against source-derived evidence, not independent Python
 AST remeasurement or authentication. Failed required evidence withholds all scores.
 A nonempty production async population receives the partial catalogue score;
 no async owners means skipped. Unresolved paths and documented choices remain
-visible. Error Handling remains unscored. Historical 0.14.0 reports retain their
+visible. In 0.15.0 Error Handling is unscored. Historical 0.14.0 reports retain their
 original contract and cannot gate against 0.15.0.

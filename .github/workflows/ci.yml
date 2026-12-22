@@ -108,7 +108,7 @@ jobs:
       - name: Verify adapter contract with all three real producers
         run: node --test shared/source-facts/conformance.test.mjs
       - name: Verify Python calibration product expectations
-        run: node --test analyzers/python/tests/calibration-policy.test.mjs
+        run: node --test analyzers/python/tests/calibration-policy.test.mjs analyzers/python/tests/application-corpus.test.mjs
       - name: Verify installed Python CLI and evidence workflow
         run: node analyzers/python/package-smoke.mjs
 

@@ -124,6 +124,7 @@ class AnalysisTests(unittest.TestCase):
             result = json.loads(output.getvalue())
             for key in ("sourceFacts", "duplication", "coverageReview", "decomposition"):
                 self.assertEqual(result[key]["status"], "complete")
+            self.assertIsNone(result["projectMetrics"])
             report = result["errorHandlingReview"]
             self.assertEqual(report["runId"], argv[3])
             self.assertEqual(report["selection"], result["sourceFacts"]["selection"])

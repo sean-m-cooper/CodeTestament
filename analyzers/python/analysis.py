@@ -16,6 +16,7 @@ import decomposition
 import duplication
 import coverage_review
 import source_facts
+import project_metrics
 
 
 def main():
@@ -23,6 +24,7 @@ def main():
     parser.add_argument("target")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--audit-id", required=True)
+    parser.add_argument("--advisories-json")
     parser.add_argument("--coverage-json")
     parser.add_argument("--collection-manifest")
     for option in ("include", "exclude", "test-path", "production-path"):
@@ -46,7 +48,10 @@ def main():
     async_adapter_review = async_adapters.review(args.target, facts, async_review)
     async_helpers = async_helper_paths.review(args.target, facts, async_review)
     async_score = async_scoring.review(args.target, facts, async_helpers)
-    print(json.dumps({"sourceFacts": facts, "duplication": duplicates, "coverageReview": coverage, "decomposition": bodies, "errorHandlingReview": handlers, "errorHandlingContext": context, "errorHandlingTransfers": transfers, "errorHandlingOperations": operations, "asyncUsageReview": async_review, "asyncContextReview": async_context_review, "asyncAdapterReview": async_adapter_review, "asyncHelperReview": async_helpers, "asyncScoring": async_score}, ensure_ascii=True))
+    project = None
+    if facts["status"] == handlers["status"] == context["status"] == "complete":
+        project = project_metrics.collect(args.target, facts, args.run_id, args.audit_id, args.advisories_json)
+    print(json.dumps({"projectMetrics": project, "sourceFacts": facts, "duplication": duplicates, "coverageReview": coverage, "decomposition": bodies, "errorHandlingReview": handlers, "errorHandlingContext": context, "errorHandlingTransfers": transfers, "errorHandlingOperations": operations, "asyncUsageReview": async_review, "asyncContextReview": async_context_review, "asyncAdapterReview": async_adapter_review, "asyncHelperReview": async_helpers, "asyncScoring": async_score}, ensure_ascii=True))
     return 0 if facts["status"] == duplicates["status"] == coverage["status"] == bodies["status"] == handlers["status"] == context["status"] == transfers["status"] == operations["status"] == async_review["status"] == async_context_review["status"] == async_adapter_review["status"] == async_helpers["status"] == async_score["status"] == "complete" else 2
 
 

@@ -58,7 +58,7 @@ observation and cannot stand in for package health.
 ## Scope and release status
 
 This policy changes score meaning and population; 0.6.0 comparisons are rejected.
-Python remains on its separate 0.15.0 adapter and two scored dimensions. .NET
+Python scoring is documented separately in the packaged `dist/python/SCORING.md`. .NET
 policies are unchanged. Cross-ecosystem scores remain uncalibrated. See the
 [0.7.0 release notes](https://github.com/sean-m-cooper/CodeTestament/blob/master/docs/releases/javascript-typescript-0.7.0.md)
 for installation and migration instructions.

@@ -9,7 +9,9 @@ type Call = NonNullable<Owner["measurement"]>["calls"][number];
 export interface Extent { line: number; column: number; endLine: number; endColumn: number }
 interface Definition extends Extent { ownerId: string; file: string; member: string; functionKind: string }
 interface WrapperDefinition { name: string; assignment: Extent; constructionCallId: string; construction: Extent; importTarget: string }
-export interface Reference { status: string; reason: string; target?: string; definition: Definition | null }
+export interface AsyncFeatures { methods: boolean; files: boolean; receivers: boolean; inherited: boolean; relative: boolean; resolution: boolean; fields: boolean; extendedFilesystem: boolean; clients: boolean }
+export const currentAsyncFeatures = { methods: true, files: true, receivers: true, inherited: true, relative: true, resolution: true, fields: true, extendedFilesystem: true, clients: true };
+export interface Reference { constructionCallId?: string; status: string; reason: string; target?: string; definition: Definition | null }
 interface Wrapper { status: string; reason: string; definition: WrapperDefinition | null }
 interface Callback { kind: string; evaluation: string; reference: Reference }
 interface ContextCall {
@@ -60,14 +62,19 @@ export function reference(value: Reference, spelling: string | null, target: str
     requireValue(kind === "Name" || value.reason === "non-name-reference", "non-name reference cannot resolve locally");
     return;
   }
-  requireValue(value.status === "local-definition" && value.reason === "unique-direct-lexical-definition" && kind === "Name", "invalid local reference");
+  const method = kind === "InstanceMethod" || kind === "ReceiverMethod";
+  requireValue(value.status === "local-definition" && (method ? value.reason === "unique-same-class-method" :
+    value.reason === "unique-direct-lexical-definition" && kind === "Name"), "invalid local reference");
   keys(value.definition, ["ownerId", "file", "member", "functionKind", "line", "column", "endLine", "endColumn"]);
   const d = value.definition!, selected = owners.get(d.ownerId);
   extent(d);
   requireValue(selected && selected.file === owner.file && d.file === selected.file && d.member === selected.member &&
     d.line === selected.line && d.endLine === selected.endLine && d.functionKind === selected.functionKind &&
-    ["FunctionDef", "AsyncFunctionDef"].includes(d.functionKind) && spelling === d.member.split(".").at(-1), "unknown local definition");
-  requireValue(d.ownerId === hash(`${d.file}|${d.line}|${d.column}|${d.functionKind}`) && before(d, use), "definition identity or source order mismatch");
+    ["FunctionDef", "AsyncFunctionDef"].includes(d.functionKind) && (method ?
+      (kind === "ReceiverMethod" || d.functionKind === "FunctionDef") && owner.member.includes(".") &&
+      d.member === owner.member.slice(0, owner.member.lastIndexOf(".") + 1) + spelling!.split(".")[1] :
+      spelling === d.member.split(".").at(-1)), "unknown local definition");
+  requireValue(d.ownerId === hash(`${d.file}|${d.line}|${d.column}|${d.functionKind}`) && (method || before(d, use)), "definition identity or source order mismatch");
 }
 
 function wrapper(value: Wrapper, call: Call, owner: Owner, calls: Map<string, Call>): Call | null {
@@ -93,7 +100,8 @@ function wrapper(value: Wrapper, call: Call, owner: Owner, calls: Map<string, Ca
   return construction;
 }
 
-function callContext(value: ContextCall, call: Call, owner: Owner, owners: Map<string, Owner>, calls: Map<string, Call>, rows: Map<string, ContextCall>) {
+function callContext(value: ContextCall, call: Call, owner: Owner, owners: Map<string, Owner>, calls: Map<string, Call>, rows: Map<string, ContextCall>, features: AsyncFeatures) {
+  const { methods, files: classMethods, receivers } = features;
   keys(value, ["callId", "executionContext", "shape", "unresolvedReason", "localCallee", "storedWrapper", "callback"]);
   requireValue(value.callId === call.id && value.executionContext === call.executionContext && shapes.includes(value.shape), "call identity/context/shape mismatch");
   const spelling = call.binding.syntax;
@@ -107,6 +115,28 @@ function callContext(value: ContextCall, call: Call, owner: Owner, owners: Map<s
     reference(value.localCallee, spelling, null, "Name", call, owner, owners, call.binding.reason);
     construction = wrapper(value.storedWrapper, call, owner, calls);
     if (construction) requireValue(value.localCallee.status === "unresolved" && value.localCallee.reason === "not-a-direct-function-definition", "wrapper is not a function definition");
+  } else if (methods && value.localCallee && spelling && spelling.split(".").length === 2 &&
+      (spelling.startsWith("self.") || classMethods && spelling.startsWith("cls."))) {
+    requireValue(value.localCallee.status === "local-definition" && value.storedWrapper === null &&
+      call.binding.status === "unresolved" && call.binding.reason === "non-import-or-ambiguous-binding", "invalid same-class receiver");
+    reference(value.localCallee, spelling, null, receivers ? "ReceiverMethod" : "InstanceMethod", call, owner, owners, call.binding.reason);
+  } else if (receivers && value.localCallee && spelling && spelling.split(".").length === 2) {
+    const link = value.localCallee;
+    keys(link, ["status", "reason", "definition", "constructionCallId"]);
+    const ctor = calls.get(link.constructionCallId!);
+    requireValue(link.status === "local-definition" && link.reason === "local-constructor-method" &&
+      value.storedWrapper === null && call.binding.reason === "non-import-or-ambiguous-binding" &&
+      ctor && ctor.binding.reason === "non-import-or-ambiguous-binding" && ctor.binding.syntax &&
+      !ctor.binding.syntax.includes(".") && before(ctor, call), "invalid constructor receiver");
+    const d = link.definition!;
+    keys(d, ["ownerId", "file", "member", "functionKind", "line", "column", "endLine", "endColumn"]);
+    extent(d);
+    const selected = owners.get(d.ownerId);
+    requireValue(selected && selected.file === owner.file && d.file === owner.file &&
+      selected.member === d.member && d.member === ctor.binding.syntax + "." + spelling.split(".")[1] &&
+      selected.line === d.line && selected.endLine === d.endLine && selected.functionKind === d.functionKind &&
+      ["FunctionDef", "AsyncFunctionDef"].includes(d.functionKind) && before(d, ctor) &&
+      d.ownerId === hash(`${d.file}|${d.line}|${d.column}|${d.functionKind}`), "invalid constructed method identity");
   } else requireValue(value.localCallee === null && value.storedWrapper === null, "non-name cannot claim local links");
   const callback = construction?.callback ?? call.callback;
   if (!callback || callback.kind === "unresolved-argument-layout") {
@@ -115,7 +145,13 @@ function callContext(value: ContextCall, call: Call, owner: Owner, owners: Map<s
   }
   keys(value.callback, ["kind", "evaluation", "reference"]);
   requireValue(value.callback!.kind === callback.kind && value.callback!.evaluation === callback.evaluation, "callback expression mismatch");
-  reference(value.callback!.reference, callback.binding!.syntax, callback.binding!.target, callback.kind, construction ?? call, owner, owners, callback.binding!.reason);
+  if (features.clients && callback.binding!.status === "client-method") {
+    requireValue(isDeepStrictEqual(value.callback!.reference, {
+      status: "client-method", reason: "synchronous-client-constructor", target: callback.binding!.target, definition: null
+    }), "client callback mismatch");
+  } else {
+    reference(value.callback!.reference, callback.binding!.syntax, callback.binding!.target, callback.kind, construction ?? call, owner, owners, callback.binding!.reason);
+  }
   if (construction) requireValue(isDeepStrictEqual(value.callback, rows.get(construction.id)?.callback), "stored callback differs from construction");
   if (call.category === "offload-wrapped-invocation") {
     const inner = [...calls.values()].find(candidate => candidate.category === "offload-wrapper-construction" && candidate.line === call.line &&
@@ -154,7 +190,7 @@ function counts(rows: ContextOwner[]) {
 }
 
 /** Check consistency against validated async evidence; not independent AST resolution or authentication. */
-export function validateAsyncContext(value: unknown, base: PythonAsyncUsage): asserts value is PythonAsyncContext {
+export function validateAsyncContext(value: unknown, base: PythonAsyncUsage, features: AsyncFeatures): asserts value is PythonAsyncContext {
   keys(value, ["schemaVersion", "artifactKind", "producer", "generatedAtUtc", "runId", "auditId", "policy", "configuration", "configurationFingerprint", "subject", "selection", "sourceFactsProducer", "sourceFactsPolicy", "asyncRowsSha256", "status", "diagnostics", "functions", "summary", "scope"]);
   const r = value as PythonAsyncContext;
   requireValue(r.schemaVersion === 1 && r.artifactKind === "experimental-python-async-call-context-review" && r.policy === asyncContextPolicy &&
@@ -181,7 +217,7 @@ export function validateAsyncContext(value: unknown, base: PythonAsyncUsage): as
     const original = owner.measurement?.calls ?? [];
     requireValue(Array.isArray(row.calls) && row.calls.length === original.length, "owned call population mismatch");
     const calls = new Map(original.map(call => [call.id, call])), rows = new Map(row.calls.map(call => [call.callId, call]));
-    for (let i = 0; i < row.calls.length; i++) callContext(row.calls[i], original[i], owner, owners, calls, rows);
+    for (let i = 0; i < row.calls.length; i++) callContext(row.calls[i], original[i], owner, owners, calls, rows, features);
   }
   const expected = { ...counts(r.functions), populations: Object.fromEntries([...new Set(r.functions.map(row => row.population))].sort()
     .map(population => [population, counts(r.functions.filter(row => row.population === population))])) };

@@ -1,3 +1,4 @@
+import { pythonReviewTarget } from "./python-subject.js";
 import { isDeepStrictEqual } from "node:util";
 import type { SourceFacts } from "#source-facts/contract.mjs";
 import { hash, type Evidence } from "./evidence.js";
@@ -131,7 +132,7 @@ export function validateCoverage(value: unknown, facts: SourceFacts, subject: Ev
   requireValue(report.schemaVersion === 2 && report.artifactKind === "experimental-python-coverage-review" && report.policy === policy &&
     isDeepStrictEqual(report.producer, { name: "codemetrics-ai/python-coverage-review", version: "0.3.0-experimental" }), "unsupported coverage producer or policy");
   requireValue(report.runId === ids.runId && report.auditId === ids.auditId, "stale coverage identities");
-  const target = subject.entryPoint.replaceAll("\\", "/").endsWith("/pyproject.toml") ? subject.root : subject.entryPoint;
+  const target = pythonReviewTarget(subject);
   requireValue(isDeepStrictEqual(report.subject, { root: subject.root, entryPoint: target }) && isDeepStrictEqual(report.selection, facts.selection) &&
     isDeepStrictEqual(report.sourceFactsProducer, facts.producer), "source selection/provenance mismatch");
   const configuration = { policy, selectionFingerprint: facts.selection!.configurationFingerprint, complexityPolicy: facts.measurementPolicy,

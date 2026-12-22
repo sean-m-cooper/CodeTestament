@@ -27,8 +27,13 @@ test('Windows short-name entry points use the same native identity as Python col
 function assertSupportedPythonScores(evidence) {
   assert.equal(evidence.dimensions.codeQuality.status, 'scored');
   assert.equal(typeof evidence.dimensions.codeQuality.score, 'number');
-  assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
-  if (evidence.tool.version === '0.15.0') {
+  if (evidence.tool.version === '0.27.0') {
+    for (const d of Object.values(evidence.dimensions)) {
+      assert.equal(d.status === 'scored', typeof d.score === 'number');
+      assert.equal(d.scoringDecision?.finalScore, d.score);
+    }
+  } else assert.ok(Object.entries(evidence.dimensions).every(([key, d]) => key === 'codeQuality' || evidence.tool.version === '0.15.0' && key === 'performanceAsync' || d.status === 'skipped' && !('score' in d)));
+  if (['0.15.0', '0.27.0'].includes(evidence.tool.version)) {
     const d = evidence.dimensions.performanceAsync, expected = d.asyncScoring.summary.score;
     assert.equal(d.status, expected === null ? 'skipped' : 'scored');
     assert.equal(d.score, expected ?? undefined);
@@ -61,14 +66,16 @@ test('new Python branding preserves legacy imports and strict nested producer id
   f.write('work.py', 'import time\nasync def work():\n    time.sleep(1)\n');
   const { evidence, output } = f.run();
   assert.equal(evidence.tool.name, 'CodeTestament.Python');
-  assert.equal(evidence.tool.version, '0.15.0');
+  assert.equal(evidence.tool.version, '0.27.0');
   assertSupportedPythonScores(evidence);
   f.inspect(output, ['--expected-name', 'CodeTestament.Python']);
   f.inspect(output, ['--expected-name', 'CodeMetrics.AI.Python'], 2);
-  const legacy = structuredClone(evidence);
+  const legacy = JSON.parse(fs.readFileSync(new URL('fixtures/python-v015.json', import.meta.url)));
+  validateEvidence(legacy);
+  assertSupportedPythonScores(legacy);
   legacy.tool.name = 'CodeMetrics.AI.Python';
   validateEvidence(legacy);
-  assert.deepEqual(legacy.dimensions, evidence.dimensions);
+  assert.throws(() => validateEvidence({ ...evidence, tool: { ...evidence.tool, name: legacy.tool.name } }));
   const altered = structuredClone(evidence);
   altered.dimensions.codeQuality.sourceFacts.producer.name = 'codetestament/python-source-facts';
   assert.throws(() => validateEvidence(altered), /producer/i);
@@ -471,7 +478,7 @@ test('call/return packaging validates syntax, inventory, and preserved unscored 
   f.write('tests/test_work.py', 'try: work()\nexcept* Error: recover()\n');
   const { evidence, output } = f.run(['--include-tests']);
   const d = evidence.dimensions.errorHandling, r = d.operationReview;
-  assertSupportedPythonScores(evidence); assert.equal(d.score, undefined); assert.deepEqual(d.findings, []);
+  assertSupportedPythonScores(evidence); assert.equal(d.score, 10); assert.deepEqual(d.findings, []);
   assert.deepEqual(r.transferReview, d.transferReview);
   assert.equal(r.runId, evidence.analysis.runId); assert.equal(r.auditId, evidence.analysis.auditId);
   assert.equal(r.summary.handlers, 8); assert.equal(r.summary.callExpressions, 8); assert.equal(r.summary.returnStatements, 3);
@@ -559,7 +566,7 @@ test('raise/chaining evidence preserves syntax, prior context and unscored dispo
   f.write('tests/test_work.py', 'try: exercise()\nexcept* Missing as error: raise NewError() from error\n');
   const { evidence, output } = f.run(['--include-tests']);
   const d = evidence.dimensions.errorHandling, r = d.transferReview;
-  assertSupportedPythonScores(evidence); assert.equal(d.score, undefined); assert.deepEqual(d.findings, []);
+  assertSupportedPythonScores(evidence); assert.equal(d.score, 10); assert.deepEqual(d.findings, []);
   assert.deepEqual(r.contextReview, d.contextReview);
   assert.equal(r.runId, evidence.analysis.runId); assert.equal(r.auditId, evidence.analysis.auditId);
   assert.equal(r.summary.handlers, 9); assert.equal(r.summary.raiseStatements, 9);
@@ -599,7 +606,7 @@ test('raise/chaining evidence preserves syntax, prior context and unscored dispo
   }
   const missing = structuredClone(evidence); delete missing.dimensions.errorHandling.transferReview;
   assert.throws(() => validateEvidence(missing));
-  const scored = structuredClone(evidence); scored.dimensions.errorHandling.score = 10; scored.dimensions.errorHandling.status = 'scored';
+  const scored = structuredClone(evidence); scored.dimensions.errorHandling.score = 3; scored.dimensions.errorHandling.status = 'scored';
   assert.throws(() => validateEvidence(scored));
 });
 
@@ -775,7 +782,7 @@ test('handler evidence preserves context, populations and unscored disposition',
   const { evidence, output } = f.run(['--include-tests']);
   const dimension = evidence.dimensions.errorHandling, report = dimension.review;
   assertSupportedPythonScores(evidence);
-  assert.equal(dimension.status, 'skipped'); assert.deepEqual(dimension.findings, []);
+  assert.equal(dimension.score, 10); assert.deepEqual(dimension.findings, []);
   assert.equal(report.runId, evidence.analysis.runId); assert.equal(report.auditId, evidence.analysis.auditId);
   assert.equal(report.summary.handlers, 6);
   assert.equal(report.summary.populations.production.handlers, 5); assert.equal(report.summary.populations.test.handlers, 1);
@@ -893,11 +900,11 @@ test('installed match policy preserves guards and structural alternatives with v
 `);
   const { output, evidence } = f.run();
   const facts = evidence.dimensions.codeQuality.sourceFacts;
-  assert.equal(evidence.tool.version, '0.15.0');
+  assert.equal(evidence.tool.version, '0.27.0');
   assert.equal(facts.producer.version, '0.4.0-experimental');
   assert.equal(facts.measurementPolicy, 'python/owned-function-complexity-v2');
-  assert.equal(evidence.dimensions.codeQuality.scope.id, evidence.dimensions.codeQuality.methodComplexity.scoringPolicy);
-  assert.equal(evidence.analysis.ruleset, 'python-2026-10-28-async-scoring-v1');
+  assert.equal(evidence.dimensions.codeQuality.scope.id, 'python/complexity-decomposition/v1');
+  assert.equal(evidence.analysis.ruleset, 'python-scoped-nine-v12');
   const complexity = facts.functions[0].complexity;
   assert.equal(complexity.value, 7);
   assert.equal(complexity.decisions.matchAlternatives, 1);
@@ -1147,7 +1154,7 @@ test('installed explicit collector binds source and rejects stale source or subs
 });
 
 
-test('decomposition preserves unscored size, nesting, population and unavailable lambda evidence', t => {
+test('decomposition preserves measured size, nesting, population and unavailable lambda evidence', t => {
   const f = fixture(t);
   f.write('work.py', 'def large(x):\n' + '    x += 1\n'.repeat(35) + '    return x\n' +
     'def nested(x):\n    if x:\n        for y in x:\n            if y:\n                return y\n    return None\n' +
@@ -1244,7 +1251,8 @@ test('production-only scoring cannot be padded by included test, support or gene
   const before = f.run().evidence;
   const { evidence, output } = f.run(['--include-tests', '--include-support', '--include-generated']);
   assert.equal(evidence.population.members, 4);
-  assert.equal(evidence.dimensions.codeQuality.score, 3.8);
+  assert.equal(evidence.dimensions.codeQuality.methodComplexity.population.score, 3.8);
+  assert.equal(evidence.dimensions.codeQuality.score, 4.9);
   assert.equal(evidence.dimensions.codeQuality.score, before.dimensions.codeQuality.score);
   const details = evidence.dimensions.codeQuality.methodComplexity;
   assert.equal(details.selectedFunctions, 4); assert.equal(details.eligibleFunctions, 1);
@@ -1266,7 +1274,8 @@ test('supported scoring uses accepted anchors, weighting and half-up rounding wi
   for (const [cc, score] of [[1, 10], [3, 10], [5, 8], [10, 6], [20, 4], [40, 0], [60, 0]]) {
     f.write('work.py', source(cc));
     const cq = f.run().evidence.dimensions.codeQuality;
-    assert.equal(cq.score, score); assert.equal(cq.scoringDecision.finalScore, score);
+    assert.equal(cq.methodComplexity.population.score, score);
+    assert.equal(cq.scoringDecision.finalScore, cq.score);
     assert.equal(cq.methodComplexity.population.contributions[0].weightNumerator, 1);
     assert.equal(cq.methodComplexity.population.contributions[0].weightDenominator, 1);
   }
@@ -1275,7 +1284,7 @@ test('supported scoring uses accepted anchors, weighting and half-up rounding wi
   for (let i = 0; i < 16; i++) f.write(`rest${i}.py`, source(i < 2 ? 3 : 5));
   const cq = f.run().evidence.dimensions.codeQuality;
   assert.equal(cq.methodComplexity.population.unroundedScore, 6.55);
-  assert.equal(cq.score, 6.6);
+  assert.equal(cq.methodComplexity.population.score, 6.6);
   assert.ok(cq.findings.some(f => f.category === 'exactBodyDuplicationReview'));
   assert.ok(cq.scoringDecision.findingEffects.filter(f => f.category === 'exactBodyDuplicationReview').every(f => f.effect !== 'policyInput'));
   assert.ok(cq.scoringDecision.findingEffects.filter(f => f.category === 'methodComplexityReview').every(f => f.effect === 'policyInput'));
@@ -1288,7 +1297,9 @@ test('supported comparisons gate only recorded dimension changes and reject hist
   const after = f.run();
   f.inspect(after.output, ['--baseline', before.output]);
   f.inspect(after.output, ['--baseline', before.output, '--max-score-drop', '1'], 1);
-  f.inspect(after.output, ['--baseline', before.output, '--max-score-drop', '6']);
+  // Complexity drops 4.9 but syntax MI drops 6.4, so the stricter gate still fails.
+  f.inspect(after.output, ['--baseline', before.output, '--max-score-drop', '6'], 1);
+  f.inspect(after.output, ['--baseline', before.output, '--max-score-drop', '6.4']);
   const empty = f.run(['--include', 'missing/**']);
   f.inspect(empty.output, ['--baseline', empty.output], 2);
   for (const version of ['05', '06']) {
@@ -1335,7 +1346,7 @@ async def unresolved(client):
   assert.equal(d.findings.filter(row => row.severity === 'warning').length, 1);
   assert.equal(evidence.dimensions.errorHandling.status, 'skipped');
   assert.equal(evidence.dimensions.errorHandling.score, undefined);
-  for (const name of ['async_scoring.py', 'async_helper_paths.py', 'review_cli.py', 'ASYNC_SCORING.md'])
+  for (const name of ['async_scoring.py', 'async_helper_paths.py', 'async_inheritance.py', 'async_fields.py', 'review_cli.py', 'ASYNC_SCORING.md'])
     assert.ok(fs.existsSync(path.join(packageRoot, 'dist/python', name)));
 });
 
@@ -1421,4 +1432,687 @@ test('compatible async score drops gate while complexity remains unchanged', t =
   assert.equal(before.evidence.dimensions.codeQuality.score,after.evidence.dimensions.codeQuality.score);
   f.inspect(after.output,['--baseline',before.output,'--max-score-drop','1'],1);
   f.inspect(after.output,['--baseline',before.output,'--max-score-drop','2']);
+});
+
+test('nine scores replay from scoped evidence and reject detached or inconsistent measurements', t => {
+  const f = fixture(t);
+  f.write('pyproject.toml', '[project]\nname="demo"\ndependencies=["httpx>=0.26", "redacted @ http://user:DO_NOT_RETAIN@example.org/archive.zip"]\n');
+  f.write('README.md', '# Example\nInstall with pip install demo. Run pytest to check behavior.\n');
+  f.write('app.py', 'import requests as http\nimport time\nasync def load(url):\n    try:\n        time.sleep(1)\n        return http.get(url, verify=False)\n    except Exception:\n        pass\n');
+  f.write('tests/test_app.py', 'import pytest\ndef test_ok(): assert result == expected\n@pytest.mark.skip\ndef test_future(): assert False\n');
+  const { evidence, output } = f.run();
+  const d = evidence.dimensions;
+  f.inspect(output);
+  assert.equal(Object.values(d).filter(x => x.status === 'scored').length, 9);
+  assert.equal(d.documentation.score, 10);
+  assert.equal(d.testing.score, 5);
+  assert.equal(d.security.score, 6);
+  assert.equal(d.performanceAsync.score, 0);
+  assert.equal(d.dependencyManagement.score, 2);
+  assert.equal(d.errorHandling.score, 0);
+  assert.equal(d.errorHandling.findings[0].line, 7);
+  assert.equal(d.architecture.score, 10);
+  assert.equal(d.maintainability.population.contributions.length, 1);
+  assert.ok(!JSON.stringify(evidence).includes('DO_NOT_RETAIN'));
+  for (const key of Object.keys(d)) {
+    const copy = structuredClone(evidence);
+    copy.dimensions[key].score = d[key].score === 10 ? 0 : 10;
+    assert.throws(() => validateEvidence(copy));
+  }
+  for (const mutate of [
+    p => { p.runId = '11111111-1111-4111-8111-111111111111'; },
+    p => { p.auditId = '22222222-2222-4222-8222-222222222222'; },
+    p => { p.modules[0].sha256 = '0'.repeat(64); },
+    p => p.modules[0].volumes.pop(),
+    p => p.modules[0].imports.push(p.modules[0].imports[0]),
+    p => p.tests.pop(),
+    p => { p.tests[0].cases[0].assertion = false; },
+    p => { p.documentation.usage = false; },
+    p => { p.dependencies.requirements[1].kind = 'immutable-url'; },
+    p => { p.modules[0].security = []; }
+  ]) {
+    const copy = structuredClone(evidence);
+    mutate(copy.dimensions.architecture.projectMetrics);
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('empty handlers are proportional, honor explanations and exclude tests and recognized fallbacks', t => {
+  const f = fixture(t);
+  f.write('tests/test_empty.py', 'try: work()\nexcept Exception: pass\n');
+  f.write('work.py', 'try: import optional\nexcept ImportError: pass\n' +
+    'def work():\n    try: load()\n    except KeyError: pass  # Cached default applies\n' +
+    '    except OSError: raise\n' +
+    '    try: optional()\n    except AttributeError: pass\n    return None\ndef empty():\n    try: load()\n    except ValueError: pass  # noqa\n');
+  const d = f.run(['--include-tests']).evidence.dimensions.errorHandling;
+  assert.equal(d.score, 8);
+  assert.equal(d.findings.length, 1);
+  assert.equal(d.scoringDecision.inputs.handlers, 5);
+  assert.equal(d.scoringDecision.inputs.exemptPatterns, 2);
+  f.write('more.py', 'try: work()\nexcept ValueError: raise\n'.repeat(100));
+  assert.equal(f.run().evidence.dimensions.errorHandling.score, 9);
+});
+
+test('production structure uses distinct imports and exclusively owned statements and volume', t => {
+  const f = fixture(t);
+  const imports = Array.from({ length: 11 }, (_, i) => 'import lib' + i + '\n').join('');
+  const outer = 'import lib1\nimport os\nif TYPE_CHECKING:\n    import typing_only\ndef outer():\n    def inner():\n';
+  const ending = '        return 1\n    return inner()\n';
+  f.write('module.py', imports + outer + ending);
+  const before = f.run().evidence.dimensions;
+  assert.equal(before.architecture.scoringDecision.inputs.worst, 11);
+  assert.equal(before.architecture.score, 3.8);
+  f.write('module.py', imports + outer + '        x = 1\n'.repeat(79) + ending);
+  const after = f.run().evidence.dimensions;
+  assert.equal(after.codeQuality.methodComplexity.population.score, 10);
+  assert.equal(after.codeQuality.decompositionPopulation.score, 7.6);
+  assert.equal(after.codeQuality.score, 8.8);
+  assert.equal(after.codeQuality.findings.filter(item => item.category === 'largePythonBody').length, 1);
+  assert.deepEqual(before.maintainability.measurements[0], after.maintainability.measurements[0]);
+  assert.ok(after.maintainability.score < before.maintainability.score);
+});
+
+test('unresolved generator exits do not count as unexplained suppression or successful handling', t => {
+  const f = fixture(t);
+  f.write('stream.py', 'def stream():\n    try: yield read()\n    except Disconnected: pass\n');
+  const unresolved = f.run().evidence.dimensions.errorHandling;
+  assert.equal(unresolved.status, 'skipped');
+  f.write('fallback.py', 'def fallback():\n    try: return work()\n    except Missing: pass\n    return default()\n');
+  const mixed = f.run().evidence.dimensions.errorHandling;
+  assert.equal(mixed.score, 10);
+  assert.equal(mixed.scoringDecision.inputs.eligible, 1);
+  assert.equal(mixed.scoringDecision.inputs.unresolved, 1);
+});
+
+test('missing inputs and shadowed calls do not manufacture evidence', t => {
+  const f = fixture(t);
+  f.write('app.py', 'import requests\nimport subprocess\ndef work(requests, cmd):\n    requests.get(cmd, verify=False)\n    subprocess.run(cmd, shell=False)\n');
+  f.write('pyproject.toml', '[project]\ndynamic=["dependencies"]\n');
+  f.write('tests/test_bad.py', 'def invalid(:\n');
+  const d = f.run().evidence.dimensions;
+  assert.equal(d.security.score, 10);
+  for (const key of ['testing', 'dependencyManagement', 'performanceAsync', 'errorHandling'])
+    assert.equal(d[key].status, 'skipped');
+  assert.equal(d.documentation.score, 0);
+  assert.match(d.testing.basis, /tests\/test_bad.py/);
+  f.write('pyproject.toml', '[project]\ndependencies=["one @ git+https://example.org/lib@main"]\n');
+  assert.equal(f.run().evidence.dimensions.dependencyManagement.score, 6);
+  const single = f.run([], 0, path.join(f.root, 'app.py')).evidence.dimensions;
+  for (const key of ['testing', 'documentation', 'dependencyManagement']) assert.equal(single[key].status, 'skipped');
+});
+
+test('availability follows assessed calls and dependency checks, with independent provenance', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 42\n');
+  f.write('pyproject.toml', '[project]\ndependencies=["example>=1"]\n');
+  let d = f.run().evidence.dimensions;
+  assert.equal(d.security.status, 'skipped');
+  assert.equal(d.dependencyManagement.status, 'skipped');
+  f.write('app.py', 'import requests\ndef other(requests): return requests\ndef load(url):\n    import httpx\n    return httpx.get(url, verify=False), requests.get(url, verify=flag)\n');
+  const { evidence } = f.run();
+  d = evidence.dimensions;
+  assert.equal(d.security.score, 6);
+  assert.equal(d.security.summary.assessed, 1);
+  assert.equal(d.security.summary.unresolved, 1);
+  d.architecture.projectMetrics.modules[0].security[1].status = 'assessed';
+  assert.throws(() => validateEvidence(evidence));
+  f.write('app.py', 'import httpx\ndef load(url, opts): return httpx.get(url, **opts)\n');
+  d = f.run().evidence.dimensions;
+  assert.equal(d.security.status, 'skipped');
+  assert.equal(d.security.summary.unresolved, 1);
+});
+
+test('setup.cfg, conditional extras, lock ambiguity, exact advisory scope and mismatches', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 42\n');
+  f.write('setup.cfg', '[options]\ninstall_requires =\n    foo>=2\n    bar; sys_platform=="win32"\n[options.extras_require]\ndev = project @ http://example.org/pkg\n');
+  const lock = (version, registry = 'https://pypi.org/simple') =>
+    '[[package]]\nname="foo"\nversion="' + version + '"\nsource={registry="' + registry + '"}\n';
+  f.write('uv.lock', 'version=1\n' + lock('2.0'));
+  let d = f.run([], 0, path.join(f.root, 'setup.cfg')).evidence.dimensions;
+  assert.equal(d.dependencyManagement.score, 10);
+  assert.equal(d.dependencyManagement.summary.assessed, 1);
+  assert.equal(d.dependencyManagement.summary.unresolved, 1);
+  assert.equal(d.dependencyManagement.summary.declarations, 3);
+  f.write('uv.lock', 'version=1\n' + lock('2.0') + lock('2.1'));
+  assert.equal(f.run().evidence.dimensions.dependencyManagement.status, 'skipped');
+  f.write('uv.lock', 'version=1\n' + lock('1.9'));
+  assert.equal(f.run().evidence.dimensions.dependencyManagement.score, 4);
+  const snapshot = { schemaVersion: 1, ecosystem: 'PyPI', asOfUtc: '2025-01-01T00:00:00Z',
+    packages: [{ name: 'foo', version: '1.9', ids: ['TEST-001'] }] };
+  f.write('audit.json', JSON.stringify(snapshot));
+  const args = ['--advisories-json', path.join(f.root, 'audit.json')];
+  const result = f.run(args);
+  f.inspect(result.output);
+  d = result.evidence.dimensions;
+  assert.equal(d.dependencyManagement.score, 2);
+  assert.equal(d.dependencyManagement.summary.checkedAdvisories, 1);
+  assert.equal(d.dependencyManagement.findings.length, 2);
+  d.architecture.projectMetrics.dependencies.requirements[0].advisories = [];
+  assert.throws(() => validateEvidence(result.evidence));
+  f.write('uv.lock', 'version=1\n' + lock('1.9', 'https://example.org/private'));
+  assert.equal(f.run(args).evidence.dimensions.dependencyManagement.score, 4);
+  f.write('uv.lock', 'version=1\n' + lock('2.0'));
+  assert.equal(f.run(args).evidence.dimensions.dependencyManagement.summary.checkedAdvisories, 0);
+  f.write('audit.json', '{}');
+  assert.equal(f.run(args, 2).evidence.analysis.status, 'incomplete');
+});
+
+test('group includes and optional dependencies do not give runtime credit or penalties', t => {
+  const f = fixture(t);
+  f.write('work.py', 'def work(): return 1\n');
+  f.write('pyproject.toml', '[project]\ndependencies=[]\n[project.optional-dependencies]\ncli=["a @ http://example.org/archive"]\n[dependency-groups]\nbase=["b"]\ntest=[{include-group="base"}]\n');
+  const d = f.run().evidence.dimensions;
+  assert.equal(d.dependencyManagement.status, 'skipped');
+  assert.equal(d.dependencyManagement.summary.declarations, 2);
+  assert.deepEqual(d.architecture.projectMetrics.dependencies.includes, [{ group: 'test', includes: 'base' }]);
+});
+
+test('Testing distinguishes trivial, smoke, delegated and unknown cases and replays their evidence', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 1\n');
+  f.write('tests/conftest.py', 'import pytest\n@pytest.fixture\ndef test_factory(): return 42\n');
+  assert.equal(f.run().evidence.dimensions.testing.status, 'skipped');
+  f.write('tests/test_app.py', 'def test_trivial(): assert True\n');
+  assert.equal(f.run().evidence.dimensions.testing.score, 0);
+  f.write('tests/test_app.py', 'def test_smoke(): work()\n');
+  assert.equal(f.run().evidence.dimensions.testing.score, 2);
+  f.write('tests/test_app.py', 'import pytest\n@pytest.mark.skipif(condition, reason="platform")\ndef test_maybe(): assert result\n');
+  assert.equal(f.run().evidence.dimensions.testing.status, 'skipped');
+  f.write('tests/helpers.py', 'def check(value): assert value == 1\n');
+  f.write('tests/test_app.py', 'import pytest\nfrom .helpers import check\ndef test_delegated(): check(work())\n' +
+    'def test_direct():\n    assert work() == 1\n    check(work())\n' +
+    'def test_smoke(): work()\n@pytest.mark.skip\ndef test_skip(): assert result\n' +
+    '@pytest.mark.skipif(flag, reason="later")\ndef test_maybe(): assert result\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.testing;
+  assert.equal(d.score, 5.5);
+  assert.deepEqual(d.summary, { tests: 5, assessed: 4, active: 3, direct: 1, delegated: 1, withChecks: 2,
+    withoutRecognizedCheck: 1, skipped: 1, placeholders: 0, conditional: 1 });
+  for (const mutate of [
+    row => { row.helper.file = 'other.py'; },
+    row => { row.helper.line++; },
+    row => { row.check = 'direct'; },
+    row => { row.assertion = false; }
+  ]) {
+    const forged = structuredClone(evidence);
+    mutate(forged.dimensions.architecture.projectMetrics.tests.flatMap(f => f.cases).find(r => r.check === 'delegated'));
+    assert.throws(() => validateEvidence(forged));
+  }
+});
+
+test('instance helpers preserve eager blocking and reject forged method links', t => {
+  const f = fixture(t);
+  f.write('worker.py', `import time
+class Worker:
+    async def run(self): self.read()
+    def read(self): time.sleep(1)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.score, 0);
+  assert.equal(d.asyncScoring.summary.ownersWithUnresolvedPaths, 0);
+  const call = d.contextReview.functions.find(row => row.member === 'Worker.run').calls[0];
+  assert.equal(call.localCallee.reason, 'unique-same-class-method');
+  call.localCallee.definition.member = 'Other.read';
+  assert.throws(() => validateEvidence(evidence));
+});
+
+test('README guidance distinguishes a test client from instructions and binds guide lines', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def run(): return 1\n');
+  f.write('README.md', '# Installation\nInstall this library to create a test client for your API. 100% test coverage.\n');
+  assert.equal(f.run().evidence.dimensions.documentation.score, 4);
+  f.write('README.md', '# Demo\nInstall with pip install demo. A test client for Python developers.\n');
+  assert.equal(f.run().evidence.dimensions.documentation.score, 7);
+  f.write('README.md', '# Demo\nInstall with pip install demo.\n[Contribution guide](CONTRIBUTING.md)\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  assert.equal(evidence.dimensions.documentation.score, 10);
+  const signals = evidence.dimensions.architecture.projectMetrics.documentation.signals;
+  assert.deepEqual(signals.testing, { kind: 'guide', line: 3 });
+  signals.testing.line++;
+  assert.throws(() => validateEvidence(evidence));
+});
+
+test('lock formats preserve runtime scope, version mismatch, provenance and ambiguity', t => {
+  const f = fixture(t);
+  f.write('app.py', 'def work(): return 42\n');
+  f.write('pyproject.toml', '[project]\ndependencies=["demo>=2"]\n');
+  f.write('poetry.lock', '[[package]]\nname="demo"\nversion="2.2"\noptional=false\ngroups=["main"]\n[metadata]\nlock-version="2.1"\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  assert.equal(evidence.dimensions.dependencyManagement.score, 10);
+  const report = evidence.dimensions.architecture.projectMetrics.dependencies;
+  assert.equal(report.lock.file, 'poetry.lock');
+  assert.equal(report.requirements[0].pypi, false);
+  report.lock.file = 'uv.lock';
+  assert.throws(() => validateEvidence(evidence));
+  f.write('pylock.toml', 'lock-version="1.0"\n[[packages]]\nname="demo"\nversion="1.0"\nindex="https://pypi.org/simple"\nwheels=[{name="demo-1.0-py3-none-any.whl",hashes={sha256="' + 'a'.repeat(64) + '"}}]\n');
+  const both = f.run().evidence.dimensions.dependencyManagement;
+  assert.equal(both.status, 'skipped');
+  assert.equal(both.summary.lock.reason, 'multiple-lockfiles');
+  fs.unlinkSync(path.join(f.root, 'poetry.lock'));
+  const mismatch = f.run().evidence.dimensions.dependencyManagement;
+  assert.equal(mismatch.score, 4);
+  assert.equal(mismatch.summary.lock.file, 'pylock.toml');
+});
+
+test('filesystem operations distinguish eager calls, documented intent and dispatched callbacks', t => {
+  const f = fixture(t);
+  f.write('worker.py', `import os
+import anyio
+import anyio.to_thread
+from pathlib import Path
+class Store:
+    async def delete(self, name): self.remove(name)
+    def remove(self, name): os.unlink(name)
+    @classmethod
+    async def aclear(cls): cls.clear()
+    @classmethod
+    def clear(cls): os.listdir(folder)
+async def save(name):
+    path = Path(name)
+    path.write_text("text")
+    return Path(name).stat()
+async def load(name): return open(name)
+async def dispatched(name): await anyio.to_thread.run_sync(os.stat, name)
+async def explained(name):
+    # Blocking is required for atomic replacement
+    os.replace(name, dest)
+async def unknown(client): return await client.read_text()
+async def simple(items): return len(items)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.eligibleOwners, 8);
+  assert.equal(d.asyncScoring.summary.affectedOwners, 4);
+  assert.equal(d.asyncScoring.summary.ownersWithUnresolvedEagerPaths, 1);
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'scored-signal': 5, 'excluded-execution-context': 1, 'documented-choice': 1 });
+  assert.equal(d.score, 0);
+  for (const change of [
+    item => { item.asyncScoring.summary.ownersWithUnresolvedEagerPaths = 0; },
+    item => { item.review.configuration.blockingCatalogue.pop(); },
+    item => { item.review.functions.find(row => row.member === 'load').measurement.calls[0].binding.syntax = 'custom_open'; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(copy.dimensions.performanceAsync);
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('receiver links keep separate async ownership and validate local construction evidence', t => {
+  const f = fixture(t);
+  f.write('work.py', `import time
+class Worker:
+    async def do_work(self): time.sleep(1)
+    async def forward(self): await self.do_work()
+    def save(self): time.sleep(1)
+async def call():
+    worker = Worker()
+    worker.save()
+    await worker.do_work()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  assert.equal(d.helperReview.summary.asyncOwnerLinks, 2);
+  const delegate = d.helperReview.functions.find(r => r.member === 'Worker.forward');
+  assert.equal(delegate.traces[0].status, 'async-owner-link');
+  assert.equal(d.asyncScoring.functions.find(r => r.member === 'Worker.forward').affected, false);
+  for (const change of [
+    item => { item.helperReview.summary.asyncOwnerLinks--; },
+    item => { item.helperReview.functions.find(r => r.member === 'Worker.forward').traces[0].status = 'local-helper-link'; },
+    item => { item.contextReview.functions.find(r => r.member === 'call').calls[1].localCallee.constructionCallId = '0'.repeat(64); }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(copy.dimensions.performanceAsync);
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('inherited receiver validates selected base, source path, async ownership and import provenance', t => {
+  const f = fixture(t);
+  f.write('pkg/base.py', `import time
+class Parent:
+    def save(self): time.sleep(1)
+    async def read(self): time.sleep(2)
+`);
+  f.write('pkg/work.py', `from .base import Parent as Store
+class Child(Store):
+    async def run(self):
+        self.save()
+        await self.read()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  const traces = item => item.helperReview.functions.find(r => r.member === 'Child.run').traces;
+  assert.deepEqual(traces(d).map(t => t.status), ['local-helper-link', 'blocking-candidate', 'async-owner-link']);
+  assert.deepEqual(traces(d)[1].path.map(s => s.file), ['pkg/work.py', 'pkg/base.py']);
+  for (const change of [
+    rows => { rows[0].inheritance.module = 'unrelated'; },
+    rows => { rows[0].inheritance.receiver = 'self.other'; },
+    rows => { rows[1].path[1].file = 'pkg/work.py'; },
+    rows => { rows[2].targetOwnerId = rows[0].targetOwnerId; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(traces(copy.dimensions.performanceAsync));
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('async uncertainty separates parameter dispatch, local, ambiguous and outside imports', t => {
+  const f = fixture(t);
+  f.write('src/store.py', 'def load(): pass\n');
+  f.write('src/work.py', `import store
+import vendor
+async def run(fn, client):
+    await fn()
+    client.read()
+    local = client
+    local.load()
+    x = client
+    x = fn
+    x.call()
+    store.load()
+    vendor.get()
+`);
+  const { evidence } = f.run();
+  const d = evidence.dimensions.performanceAsync;
+  const s = d.helperReview.summary.populations.production;
+  assert.deepEqual(s.otherEagerImportsByScope, {'selected-root': 1, 'outside-selected-roots': 1});
+  assert.deepEqual(s.unresolvedEagerPathsByKind, {'parameter-dispatch': 2, 'unresolved-local': 1, 'ambiguous-binding': 1});
+  assert.equal(d.asyncScoring.summary.affectedOwners, 0);
+  for (const change of [
+    h => { h.functions[0].traces[0].kind = 'analysis-boundary'; },
+    h => { h.summary.populations.production.otherEagerImportsByScope['selected-root']++; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(copy.dimensions.performanceAsync.helperReview);
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('relative imports link aliases and sibling modules with verified path and async identity', t => {
+  const f = fixture(t);
+  f.write('pkg/__init__.py', '');
+  f.write('pkg/tasks.py', 'import time\ndef save(): time.sleep(1)\nasync def refresh(): time.sleep(2)\n');
+  f.write('pkg/sub/work.py', `from ..tasks import refresh as reload_data
+from .. import tasks as helper
+async def run():
+    helper.save()
+    await reload_data()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  assert.equal(d.helperReview.summary.relativeFunctionLinks, 2);
+  const traces = item => item.helperReview.functions.find(r => r.member === 'run').traces;
+  assert.deepEqual(traces(d).map(t => t.status), ['local-helper-link', 'blocking-candidate', 'async-owner-link']);
+  for (const change of [
+    rows => { rows[0].relativeImport.level = 1; },
+    rows => { rows[2].relativeImport.spelling = 'unknown'; },
+    rows => { rows[2].relativeImport.imported = 'save'; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(traces(copy.dimensions.performanceAsync));
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('reStructuredText Python examples retain the actual import line', t => {
+  const f = fixture(t);
+  f.write('work.py', 'def work(): return 42\n');
+  f.write('README.rst', 'Getting started with the client\n================================\n\n.. code-block:: python\n\n  import demo\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  assert.equal(evidence.dimensions.documentation.score, 7);
+  assert.deepEqual(evidence.dimensions.architecture.projectMetrics.documentation.signals.usage,
+    { kind: 'command', line: 6 });
+});
+
+test('architecture preserves raw fan-out and counts local modules and outside roots separately', t => {
+  const f = fixture(t);
+  const imports = Array.from({length: 12}, (_, i) => 'import vendor.api' + i).join('\n');
+  f.write('src/pkg/app.py', imports + '\nfrom .local import value\nimport pkg.local\ndef run(): return value\n');
+  f.write('src/pkg/local.py', 'value = 3\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.architecture;
+  assert.equal(d.score, 10);
+  assert.equal(d.scoringDecision.inputs.rawWorst, 14);
+  assert.equal(d.scoringDecision.inputs.worst, 2);
+  assert.deepEqual(d.importReview, [{ file: 'src/pkg/app.py', raw: 14, counted: 2,
+    internalTargets: ['pkg.local'], outsideRoots: ['vendor'] }]);
+  d.importReview[0].counted++;
+  assert.throws(() => validateEvidence(evidence));
+  f.write('src/pkg/app.py', imports.replaceAll('vendor.', 'pkg.') + '\ndef run(): return 3\n');
+  const local = f.run().evidence.dimensions.architecture;
+  assert.equal(local.scoringDecision.inputs.worst, 12);
+  assert.equal(local.findings[0].observations.importScope.internalTargets.length, 12);
+  assert.equal(local.findings[0].observations.importScope.outsideRoots.length, 0);
+});
+
+test('relative worker dispatch keeps eager argument evaluation and separates callbacks', t => {
+  const f = fixture(t);
+  f.write('src/anyio/__init__.py', 'if lazy:\n    from . import to_thread as to_thread\n');
+  f.write('src/anyio/to_thread.py', 'from ._core._eventloop import get_async_backend\nasync def run_sync(func, *args):\n    return await get_async_backend().run_sync_in_worker_thread(func, args)\n');
+  f.write('src/anyio/core/work.py', 'from .. import to_thread as pool\nimport time\nasync def run():\n    await pool.run_sync(time.sleep, time.sleep(1))\n');
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  const call = d.review.functions.find(r => r.member === 'run').measurement.calls[0];
+  assert.equal(call.binding.reason, 'relative-worker-dispatch');
+  assert.equal(d.helperReview.summary.populations.production.resolution.relativeWorkerDispatchCalls, 1);
+  assert.equal(call.category, 'offload-call');
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'excluded-execution-context': 1, 'scored-signal': 1 });
+  call.binding.syntax = 'pool.fake';
+  assert.throws(() => validateEvidence(evidence), /relative worker dispatch/);
+});
+
+test('additional async targets retain source identity and stay separate from blocking findings', t => {
+  const f = fixture(t);
+  f.write('worker.py', `
+import time
+async def run(values):
+    items: list = []
+    items.append(time.sleep(1))
+    b"".join(items)
+    await anext(values)
+    await Backend.checkpoint()
+    await later()
+class Backend:
+    @classmethod
+    async def checkpoint(cls):
+        time.sleep(2)
+async def later():
+    pass
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const traces = e => e.dimensions.performanceAsync.helperReview.functions.find(r => r.member === 'run').traces;
+  assert.deepEqual(traces(evidence).map(t => t.reason), ['local-value-method', 'catalogue-import-spelling',
+    'literal-method', 'builtin-name', 'qualified-async-method', 'later-async-function']);
+  assert.equal(evidence.dimensions.performanceAsync.asyncScoring.summary.affectedOwners, 2);
+  for (const change of [
+    rows => { rows[0].target = 'builtins.dict.get'; },
+    rows => { rows[2].target = 'builtins.list.join'; },
+    rows => { rows[3].target = 'builtins.aiter'; },
+    rows => { rows[4].targetOwnerId = rows[5].targetOwnerId; },
+    rows => { rows[5].reason = 'bounded-lexical-definition'; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(traces(copy));
+    assert.throws(() => validateEvidence(copy));
+  }
+});
+
+test('resolution distinguishes shared source calls, owner paths and deferred contexts', t => {
+  const f = fixture(t);
+  f.write('work.py', `
+import asyncio
+def shared(value):
+    value.run()
+async def first(value):
+    shared(value)
+    shared(value)
+async def second(value):
+    shared(value)
+async def third(value):
+    await asyncio.to_thread(value.process)
+    return (value.convert(x) for x in value)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  const p = d.helperReview.summary.populations.production;
+  assert.equal(p.asyncFunctions, 3);
+  assert.deepEqual(p.resolution, {
+    bodiesWithoutUnresolvedEagerPaths: 1, unresolvedEagerPaths: 3, distinctUnresolvedEagerSourceCalls: 1,
+    unresolvedPathsByContext: { 'async-body': 3, 'thread-helper-callback': 1, 'deferred-generator-body': 1 },
+    directEagerThreadDispatchCalls: 1, relativeWorkerDispatchCalls: 0,
+    identifiedEagerPathsByReason: { 'bounded-lexical-definition': 3 }
+  });
+  assert.equal(d.score, 10);
+  p.resolution.distinctUnresolvedEagerSourceCalls++;
+  assert.throws(() => validateEvidence(evidence), /helper summary mismatch/);
+});
+
+test('instance field evidence binds the assignment, direct collection calls and selected helper bodies', t => {
+  const f = fixture(t);
+  f.write('service.py', `
+from collections import deque as Queue
+import time
+class Store:
+    def fetch(self):
+        time.sleep(1)
+    async def save(self):
+        time.sleep(2)
+class Service:
+    def __init__(self, injected):
+        self.queue: Queue = Queue()
+        self.store = Store()
+        self.other = injected
+    async def run(self):
+        self.queue.popleft()
+        self.store.fetch()
+        await self.store.save()
+        self.other.fetch()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  const traces = e => e.dimensions.performanceAsync.helperReview.functions.find(r => r.member === 'Service.run').traces;
+  const rows = traces(evidence);
+  assert.deepEqual(rows.map(t => t.status), ['identified-call', 'local-helper-link', 'blocking-candidate', 'async-owner-link', 'unresolved']);
+  assert.equal(rows[0].target, 'collections.deque.popleft');
+  assert.equal(rows[0].field.assignment.line, 11);
+  assert.equal(rows[1].field.constructedType, 'Store');
+  assert.equal(rows[2].path.length, 2);
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  assert.deepEqual(d.helperReview.summary.resolution.identifiedEagerPathsByReason,
+    { 'instance-field-collection': 1, 'instance-field-method': 2 });
+  for (const change of [
+    a => { a[0].field.initializerOwnerId = a[1].targetOwnerId; },
+    a => { a[0].field.assignment.endLine = 1000; },
+    a => { a[0].field.receiver = 'self.other.popleft'; },
+    a => { a[0].field.constructedType = 'builtins.list'; },
+    a => { a[0].target = 'collections.deque.append'; },
+    a => { a[1].field.constructedType = 'Other'; },
+    a => { a[3].field.receiver = 'self.store.fetch'; },
+    a => { delete a[3].field; }
+  ]) {
+    const copy = structuredClone(evidence);
+    change(traces(copy));
+    assert.throws(() => validateEvidence(copy), /field|keys|properties/i);
+  }
+});
+
+test('temporary creation and realpath are versioned across eager and worker paths', t => {
+  const f = fixture(t);
+  f.write('files.py', `
+import os, tempfile, asyncio
+def directory(path):
+    return os.path.realpath(path)
+async def fallback(path):
+    if missing:
+        raise RuntimeError(f"Missing directory {directory(path)}")
+async def work():
+    await asyncio.to_thread(tempfile.mkdtemp)
+    return tempfile.mkstemp()
+async def spool():
+    return tempfile.SpooledTemporaryFile()
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 2);
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'excluded-execution-context': 1, 'scored-signal': 2 });
+  const catalogue = d.review.configuration.blockingCatalogue;
+  for (const target of ['os.path.realpath', 'tempfile.mkdtemp', 'tempfile.mkstemp',
+    'tempfile.NamedTemporaryFile', 'tempfile.TemporaryFile', 'tempfile.TemporaryDirectory'])
+    assert.ok(catalogue.includes(target));
+  assert.ok(!catalogue.includes('tempfile.SpooledTemporaryFile'));
+  const old = structuredClone(evidence);
+  old.analysis.ruleset = 'python-scoped-nine-v10';
+  old.tool.version = '0.25.0';
+  assert.throws(() => validateEvidence(old));
+  catalogue.splice(catalogue.indexOf('os.path.realpath'), 1);
+  d.review.configurationFingerprint = fingerprint(d.review.configuration);
+  assert.throws(() => validateEvidence(evidence), /configuration mismatch/);
+});
+
+test('installed client rules distinguish sync HTTP, PostgreSQL, conditional drivers and offloading', t => {
+  const f = fixture(t);
+  f.write('clients.py', `
+import asyncio, httpx, psycopg, psycopg2, requests
+def save():
+    with psycopg.connect(dsn) as conn:
+        conn.execute(query)
+async def run():
+    with httpx.Client() as client:
+        client.get(url)
+        await asyncio.to_thread(client.post, url)
+    save()
+    await asyncio.to_thread(requests.post, url)
+async def alternate():
+    psycopg2.connect(dsn, async_=True)
+    async with httpx.AsyncClient() as client:
+        await client.get(url)
+    await psycopg.AsyncConnection.connect(dsn)
+`);
+  const { evidence, output } = f.run();
+  f.inspect(output);
+  const d = evidence.dimensions.performanceAsync;
+  assert.equal(d.asyncScoring.summary.affectedOwners, 1);
+  assert.deepEqual(d.asyncScoring.summary.observationPathsByClassification,
+    { 'excluded-execution-context': 2, 'scored-signal': 3 });
+  const calls = d.review.functions.flatMap(row => row.measurement?.calls ?? []);
+  const callback = calls.find(call => call.callback?.binding?.status === 'client-method');
+  assert.equal(callback.callback.binding.target, 'httpx.Client.post');
+  const client = calls.find(call => call.binding.status === 'client-method');
+  const driver = calls.find(call => call.binding.status === 'conditional-driver');
+  assert.equal(client.binding.target, 'httpx.Client.get');
+  assert.equal(driver.category, 'other-import-call');
+  const old = structuredClone(evidence);
+  old.analysis.ruleset = 'python-scoped-nine-v11';
+  old.tool.version = '0.26.0';
+  assert.throws(() => validateEvidence(old));
+  for (const [call, target] of [[client, 'httpx.AsyncClient.get'], [client, 'httpx.Client.post'],
+    [driver, 'psycopg.connect']]) {
+    const original = call.binding.target;
+    call.binding.target = target;
+    assert.throws(() => validateEvidence(evidence), /client method|driver binding/);
+    call.binding.target = original;
+  }
 });

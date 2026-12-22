@@ -1,3 +1,4 @@
+import { pythonReviewTarget } from "./python-subject.js";
 import { isDeepStrictEqual } from "node:util";
 import type { SourceFacts } from "#source-facts/contract.mjs";
 import { hash, type Evidence } from "./evidence.js";
@@ -68,7 +69,7 @@ export function validateDecomposition(value: unknown, facts: SourceFacts, subjec
   requireValue(report.schemaVersion === 1 && report.artifactKind === "experimental-python-decomposition-review" && report.policy === decompositionPolicy, "unsupported policy");
   requireValue(isDeepStrictEqual(report.producer, { name: "codemetrics-ai/python-decomposition", version: "0.1.0-experimental" }), "producer mismatch");
   requireValue(report.runId === ids.runId && report.auditId === ids.auditId, "stale invocation identities");
-  const target = subject.entryPoint.replaceAll("\\", "/").endsWith("/pyproject.toml") ? subject.root : subject.entryPoint;
+  const target = pythonReviewTarget(subject);
   requireValue(isDeepStrictEqual(report.subject, { root: subject.root, entryPoint: target }), "subject mismatch");
   requireValue(isDeepStrictEqual(report.sourceFactsProducer, facts.producer) && report.sourceFactsPolicy === facts.measurementPolicy &&
     isDeepStrictEqual(report.selection, facts.selection), "source selection/provenance mismatch");

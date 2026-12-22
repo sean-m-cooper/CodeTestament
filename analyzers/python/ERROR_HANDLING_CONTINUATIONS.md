@@ -1,5 +1,7 @@
 # Python handler continuations
 
+The original standalone contract below predates 0.16.0. The [nine-dimension adapter](SCORING.md) packages this visitor for empty-handler scoring.
+
 Policy: `python/exception-continuations-review-v1`. This standalone extension follows bounded source continuations after an inert exception handler. **Error Handling and Async/Blocking Usage remain unscored.** It preserves the earlier [handler dispositions](BEHAVIOR_REVIEW.md) and records its own classifications separately. It is not yet packaged or integrated into the scorecard skill.
 
 ## Run and provenance

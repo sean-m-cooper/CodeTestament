@@ -155,6 +155,8 @@ def summarize(rows):
         "excludedOwnersByPopulation": dict(sorted(Counter(row["population"] for row in rows if not row["eligible"]).items())),
         "observationPathsByClassification": dict(sorted(Counter(item["classification"] for item in observations).items())),
         "distinctScoredSourceCalls": len({item["path"][-1]["callId"] for item in observations if item["classification"] == "scored-signal"}),
+        "ownersWithUnresolvedEagerPaths": sum(any(item["executionContext"] == "async-body" for item in row["unresolvedPaths"]) for row in eligible),
+        "unresolvedPathsByContext": dict(sorted(Counter(item["executionContext"] for item in unresolved).items())),
         "ownersWithUnresolvedPaths": sum(bool(row["unresolvedPaths"]) for row in eligible),
         "unresolvedPathsByReason": dict(sorted(Counter(item["reason"] for item in unresolved).items()))}
 

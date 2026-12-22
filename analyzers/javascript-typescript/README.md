@@ -1,6 +1,6 @@
 # CodeTestament JavaScript and TypeScript
 
-> Version 0.8.0 adds Rust crate/workspace scorecards alongside JS/TS and Python.
+> Version 0.9.11 is the final public release. It includes all nine scoring dimensions for Python, JS/TS and Rust.
 > 0.7.0 implements all nine scoring dimensions; see [the scoring policy](SCORING.md). Evidence gaps still produce unavailable scores.
 > See the [migration guide](../../docs/codetestament-migration.md).
 
@@ -17,9 +17,9 @@ The earlier 0.4.0 ruleset `javascript-typescript-2026-10-04-local-handlers` repl
 Install the exact release, or build this checkout and run `node dist/cli.js`.
 
 ```sh
-npm exec --yes --package=codetestament@0.8.0 -- codetestament --project package.json
-npm exec --yes --package=codetestament@0.8.0 -- codetestament --project package.json --tsconfig tsconfig.json
-npm exec --yes --package=codetestament@0.8.0 -- codetestament --output results/metrics.csv --scorecard-output results/evidence.json
+npm exec --yes --package=codetestament@0.9.11 -- codetestament --project package.json
+npm exec --yes --package=codetestament@0.9.11 -- codetestament --project package.json --tsconfig tsconfig.json
+npm exec --yes --package=codetestament@0.9.11 -- codetestament --output results/metrics.csv --scorecard-output results/evidence.json
 ```
 
 Default output paths are `.scorecard/javascript-typescript/metrics.csv` and `.scorecard/javascript-typescript/evidence.json`, relative to the current directory. Node 20 or later is required. The TypeScript compiler API is a pinned runtime dependency, so an installed package can analyze source without a development checkout.
@@ -144,7 +144,7 @@ regenerated from their original source revision with the corrected analyzer;
 see [portable configuration and migration](../../docs/evidence-workflows.md#portable-jsts-configuration).
 
 ```sh
-npm exec --yes --package=codetestament@0.8.0 -- codetestament --baseline quality-baselines/javascript-typescript.json \
+npm exec --yes --package=codetestament@0.9.11 -- codetestament --baseline quality-baselines/javascript-typescript.json \
   --comparison-output results/comparison.json --fail-on-new warning \
   --max-score-drop 0 --sarif results/analysis.sarif
 
@@ -218,11 +218,13 @@ an assessable population. Decomposition remains unscored.
 
 ## Experimental Python command in development builds
 
-The stable npm package bundles `codetestament-python` and its Python 3.12 AST adapter, version `0.15.0`. It parses source without importing the target and produces evidence v3 with a production Method Complexity score, owned statements, block nesting, duplication, optional coverage/CRAP review evidence, and unscored exception-handler observations at `dimensions.errorHandling.review`, plus bounded lexical context and conservative patterns at `dimensions.errorHandling.contextReview`, with owned raise/cause syntax at `dimensions.errorHandling.transferReview` and owned calls/returns plus unresolved-suite inventory at `dimensions.errorHandling.operationReview`, and async-owned call evidence at `dimensions.performanceAsync.review`. `--coverage-json` imports observations; `--collection-manifest` checks their source binding. Adapter 0.15.0 also scores Async/Blocking Usage from production-owner contributions at `performanceAsync.asyncScoring`, with bounded paths at `performanceAsync.helperReview`. The other seven Python dimensions remain unavailable; decomposition, duplication, coverage/CRAP, and handler observations remain unscored. Install `codetestament@0.6.0` explicitly to use these commands; legacy codemetrics-ai 0.5.0 does not include them. For example: `npm exec --yes --package=codetestament@0.8.0 -- codetestament-python --project ./pyproject.toml --scorecard-output ./python-evidence.json`. The installed package includes its Python guide at `dist/python/README.md` and scoring policy at `dist/python/ASYNC_SCORING.md`. Ordinary analysis/import needs only Node.js 20+ and Python 3.12. The separate `codetestament-python-collect` command explicitly executes tests and requires a caller-supplied environment containing coverage.py and the project's test dependencies.
+This package bundles Python adapter 0.27.0. See [Python scoring](dist/python/SCORING.md) in the installed package for all nine partial scopes, eligibility, exclusions and scoring rules. Use Node.js 20+ and Python 3.12. Run `codetestament-python --project ./pyproject.toml --scorecard-output evidence.json` and `codetestament-evidence --input evidence.json --inspect-output inspection.json`. Only the separate coverage collector executes tests. Older 0.8.0 packages use adapter 0.15.0 with two possible scores.
+
+
 
 Python adapter 0.13.0 also embeds unscored async call context at `dimensions.performanceAsync.contextReview`, including unresolved reason/shape inventories and bounded local callback/stored-wrapper links. The package ships `dist/python/ASYNC_CONTEXT.md`; historical 0.12.0 reports remain valid without this extension.
 
-Python adapter 0.14.0 additionally embeds unscored partial construction/reference context and narrow `sync_to_async` decorator links at `dimensions.performanceAsync.adapterReview`. The package ships `dist/python/ASYNC_ADAPTERS.md`; historical 0.13.0 evidence remains valid without this report. This adapter report itself remains unscored; 0.15.0 adds the separate async scoring contract. Error Handling remains unscored.
+Python adapter 0.14.0 additionally embeds unscored partial construction/reference context and narrow `sync_to_async` decorator links at `dimensions.performanceAsync.adapterReview`. The package ships `dist/python/ASYNC_ADAPTERS.md`; historical 0.13.0 evidence remains valid without this report. This adapter report itself remains unscored; 0.15.0 adds the separate async scoring contract. Error Handling is unscored through Python adapter 0.15.0.
 
 ## Rust
 

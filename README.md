@@ -61,7 +61,9 @@ remain honored; unpinned runs use the verified CodeTestament packages.
 
 The shared scorecard contract is documented in `shared/scorecard-schema`.
 
-The experimental [language adapter contract](shared/source-facts/README.md) separates parser facts from shared scoring mechanics. The [Python adapter](analyzers/python/README.md) now embeds those facts in evidence v3 through the npm CLI. It scores Method Complexity and, when eligible production async functions exist, Async/Blocking Usage. Error Handling and the other six dimensions remain unscored. It produces no CSV. Any aggregate is explicitly a partial assessment with at most 2/9 dimensions scored.
+The [language adapter contract](shared/source-facts/README.md) separates parser facts from shared scoring mechanics. The [development Python adapter](analyzers/python/SCORING.md) supports all nine dimensions in the local 0.9.11 candidate. The published 0.8.0 package retains Method Complexity and Async/Blocking Usage only. Report the actual scored count in either version. See the [Python validation report](docs/validation/python-0.27.0.md) and [five application scorecards](docs/validation/python-applications.md) for results and replay instructions.
+
+
 
 Stable dimensions:
 

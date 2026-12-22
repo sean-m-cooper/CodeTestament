@@ -1,5 +1,202 @@
 # Python Async/Blocking Usage scoring study
 
+## Python 0.27.0 synchronous HTTP and PostgreSQL calls
+
+Use a fresh baseline for `python-scoped-nine-v12`. Report the matched API,
+the async function and any synchronous helpers on the path. A synchronous
+API can block even when the caller writes `await`. This check cannot measure
+latency, confirm network traffic or determine whether a branch ran.
+
+- Requests and HTTPX cover `request`, `get`, `post`, `put`, `patch`, `delete`,
+  `head` and `options` on the module or a known synchronous Session or Client.
+  The client methods also include `send`. Construction alone carries no penalty.
+- Psycopg 3 covers `connect`, including `Connection.connect`, plus connection
+  `execute`, `commit`, `rollback` and cursor `execute` and `executemany`.
+  Psycopg 2 covers only direct `connect` with at most one positional argument
+  and no explicit async option, connection factory or argument unpacking.
+  A `conditional-driver` binding is unscored. Callback references to
+  `psycopg2.connect` leave the connection mode unknown.
+- The analyzer uses lexical import spelling and follows inline construction,
+  a unique direct local assignment or a direct synchronous `with` binding.
+  A method name or parameter annotation alone gives no credit or deduction.
+  AsyncClient, AsyncConnection, generic ORM methods and unresolved receivers
+  are outside this catalogue. Custom transports may avoid network access.
+  Worker callbacks stay excluded. Arguments evaluated before dispatch can count.
+
+## Python 0.26.0 filesystem calls
+
+Start a fresh baseline for `python-scoped-nine-v11`. The catalogue adds
+`tempfile.mkstemp`, `mkdtemp`, `TemporaryFile`, `NamedTemporaryFile` and
+`TemporaryDirectory`. Constructing a `SpooledTemporaryFile` alone does
+not establish disk access. The catalogue also recognizes `os.path.realpath`,
+which can query filesystem metadata when resolving links. This matches
+the existing treatment of `pathlib.Path.resolve`. Pure path manipulation
+such as `os.path.join` and `normpath` stays outside the catalogue.
+
+Report the execution context and any visible branch condition. A call
+while constructing an exception message can count even when the normal
+path offloads its work. A match establishes neither frequency nor latency.
+Passing the function to a recognized worker keeps the callback excluded.
+Calling it in an argument evaluates it before dispatch.
+
+## Python 0.25.0 instance fields
+
+Start a fresh baseline for `python-scoped-nine-v10`. The helper review
+can trace a direct `self.field.method()` through a unique assignment in
+a plain class's `__init__`. The trace's `field` records the initializer
+owner ID, assignment span, receiver spelling and constructed type.
+Report the two reasons separately under
+`helperReview.summary.populations.production.resolution.identifiedEagerPathsByReason`.
+
+- `instance-field-collection` identifies a supported operation on a
+  built-in value, deque, defaultdict or OrderedDict. Arguments still
+  execute in their own context.
+- `instance-field-method` links a plain class constructed in the same
+  file. The bounded search follows synchronous helpers. An async method
+  retains its own observations.
+
+Injected values, indirect factories, competing writes, inherited classes,
+custom attribute access and deeper chains stay unresolved. Treat links as
+source evidence. Runtime mutation and external overrides remain possible.
+The owner-rate ladder and treatment of unknowns are unchanged.
+
+## Python 0.24.0 worker dispatch
+
+Start a fresh baseline for `python-scoped-nine-v9`. A relative import of
+AnyIO's own `to_thread` module can now produce `relative-worker-dispatch`
+when the selected package and worker delegation match. Keep callback
+references separate from eager argument calls. A dispatch match cannot
+establish that a worker ran or that the callback was safe.
+
+The helper review marks selected unshadowed built-ins, literal methods
+and methods on uniquely assigned local values as `identified-call`.
+The underlying lexical call review stays intact. These targets may
+invoke application code, including iterator and conversion hooks.
+A class-qualified async class method or static method and a later
+module-level async function can link to a selected declaration in the
+same file. Its body keeps its own score. Decorators other than a recognized
+method descriptor, rebinding and ambiguous receivers prevent those links.
+
+### Reading uncertainty
+
+Use `helperReview.summary.populations.production.resolution`. Count each
+async body once for `bodiesWithoutUnresolvedEagerPaths`. Count all eager
+unknown paths and deduplicate their final call IDs for distinct source
+calls. A shared helper can produce many paths to a single call. The
+context histogram includes unresolved callback references and deferred
+generator bodies separately. Direct worker calls count only dispatch
+syntax in the measured body. The identified-path histogram counts
+declaration links and the additional built-in targets, including links
+inside synchronous helpers. It excludes ordinary lexical import matches.
+No count implies runtime coverage or adds a scoring adjustment.
+
+## Python 0.23.0 relative imports
+
+Follow one explicit module-level relative import to an undecorated function
+in the same selected population. A direct alias such as
+`from ..tasks import save as persist` and a verified sibling module such
+as `from . import tasks` followed by `tasks.save()` can both identify a
+target. The latter requires a selected package initializer without a
+competing binding. Preserve caller context and report `relativeFunctionLinks`
+separately. Async bodies own their own observations. Re-exports, ambiguous
+modules, shadowed bindings and general constructor dispatch stay unresolved.
+
+## Python 0.22.0 inherited receivers
+
+A direct `self` or `cls` call can follow one explicit `from module import Base`
+into a selected file in the same population. Relative imports and aliases
+are supported. The derived class must have a single base and no local
+binding for that method. The target must be a plain root class.
+An `inherited-method` link records the receiver spelling, import line,
+module, relative level, base class and target owner. The reader checks
+the file path and owner chain. It cannot prove runtime dispatch.
+
+Synchronous paths retain the depth limit and source-level explanations.
+An async target owns its own score. Further virtual dispatch from an
+inherited helper stays unresolved because a subclass could override it.
+Ambiguous modules, detected mutations, multiple bases and custom
+decorators also block inference. No target code is imported.
+
+### Reading uncertainty
+
+Use `performanceAsync.helperReview.summary.populations.production` for
+`inheritedMethodLinks`, `unresolvedPathsByKind` and the eager subset
+`unresolvedEagerPathsByKind`. Each unresolved path has one kind and a
+more specific reason. Following a synchronous helper can expose additional
+unknowns even when the original call now has a known target.
+
+| Kind | Interpretation |
+| --- | --- |
+| parameter-dispatch | The caller supplies the callable or receiver. |
+| dynamic-expression | A computed callable, callback expression or virtual dispatch needs more context. |
+| analysis-boundary | A depth, recursion, generator, decorator, selection or source-order guard stopped traversal. |
+| unresolved-local | A local value or member lacks a supported target. |
+| imported-reference | A callback has an import spelling outside the blocking catalogue. |
+| ambiguous-binding | A binding cannot be uniquely established or another conservative guard applies. |
+
+`otherEagerImportsByScope` separately counts direct eager `other-import-call`
+sites on the async bodies. Compare their top-level spelling with analyzed
+file and directory names, including the conventional `src/` layout.
+`outside-selected-roots` may include standard library, third-party and
+omitted project code. This is a scope hint only. No uncertainty bucket
+changes the score or establishes safe execution.
+
+## Python 0.21.0 receiver resolution
+
+A direct lexical reference or a matching method on `self` or `cls` can
+identify a selected async body. The terminal `async-owner-link` trace
+records its `targetOwnerId`. The analyzer stops there because the target
+already has its own row. Count these links under
+`performanceAsync.helperReview.summary.populations.production.asyncOwnerLinks`.
+A link can occur in a callback position and does not imply an await.
+
+- Accept plain instance methods, matched built-in `@classmethod` methods
+  and unshadowed built-in `@staticmethod` targets. Require a unique
+  declaration on the receiver's class and reject custom decorators,
+  ambiguous bindings and detected method replacements.
+- For `worker = Worker()` followed by `worker.save()`, require a unique
+  earlier local assignment and a plain module-level class in the same file
+  without bases, custom metaclass, decorators or `__new__`. Keep a link
+  to the construction call. This does not evaluate constructor side effects.
+- Keep direct imports of thread helpers and `sync_to_async` identifiable
+  when unrelated reflective writes target only function-local names
+  without import bindings. Namespace mutation and ambiguous imports still
+  prevent resolution. Eager argument evaluation remains separate.
+- Retain unresolved paths for injected callables and receivers, missing
+  members and dynamic dispatch. A method name alone cannot establish
+  blocking behavior. These paths incur no penalty.
+
+## Python 0.20.0 filesystem detection
+
+The initial study below documents the seven original calls and scoring
+ladder. The current adapter keeps that ladder and adds the catalogue in
+`async_usage.FILESYSTEM`. Each run retains the exact names under
+`performanceAsync.review.configuration.blockingCatalogue`.
+
+- Detect unshadowed `open`, explicitly imported file operations in `builtins`,
+  `io`, `os`, `os.path` and `shutil`, and selected `pathlib.Path` operations.
+  Imports can use aliases. Distinct unaliased imports of a package and its
+  submodules can share the same root after both imports.
+- Recognize a direct `Path(...)` receiver or a unique prior simple local
+  assignment from that constructor. Unknown receivers, reassigned variables
+  and arbitrary `.read()` calls cannot establish filesystem access. Pure
+  path operations such as `os.path.join` receive no deduction.
+- Follow direct `cls.method()` calls between uniquely declared methods with
+  matching unshadowed `@classmethod` decorators in the same class. Inherited
+  targets, custom decorators and rebound receivers stay unresolved.
+- Direct arguments run before dispatch. Passing `os.stat` into a recognized
+  thread helper is excluded. Calling `os.stat(path)` in the argument list
+  supplies eager evidence. Keep the existing exclusions for declared intent
+  and deferred work. A static match cannot determine actual latency.
+- A small set of unshadowed built-ins gets a distinct call category. This
+  identifies the callable only. It cannot establish the behavior of user
+  code invoked through it. Unresolved paths are reported by execution
+  context and as distinct async bodies with at least one eager unknown.
+  Unknowns do not affect the numerator. Production async bodies continue
+  to count once in the denominator.
+
+## Original scoring study
+
 Policy `python/async-blocking-owner-rate-v1` implements a standalone numeric score
 over the existing [async helper evidence](BEHAVIOR_REVIEW.md). It measures detected
 blocking usage in selected production async implementations. It does not measure

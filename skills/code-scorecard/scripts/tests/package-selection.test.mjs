@@ -16,7 +16,7 @@ test('published CodeTestament defaults agree with compatibility metadata', () =>
     assert.equal(record.tools[ecosystem].version, compatibility.analyzers[ecosystem].preferredVersion);
     assert.equal(record.requiresLocalPackage, false);
   }
-  assert.deepEqual(compatibility.installations.npm.filter(record => record.package === "codetestament" && record.requiresLocalPackage).map(record => record.version), []);
+  assert.deepEqual(compatibility.installations.npm.filter(record => record.package === "codetestament" && record.requiresLocalPackage).map(record => record.version), ['0.9.0', '0.9.1', '0.9.2', '0.9.3', '0.9.4', '0.9.5', '0.9.6', '0.9.7', '0.9.8', '0.9.9', '0.9.10', '0.9.11']);
 });
 
 test('selects exact package records and rejects ambiguous or conflicting repository pins', t => {
