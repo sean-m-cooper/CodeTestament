@@ -1,12 +1,19 @@
 # CodeTestament Python Analyzer
 
-The development package `codetestament@0.9.11` bundles Python adapter **0.27.0**.
+The final public package `codetestament@0.9.11` bundles Python adapter **0.27.0**.
 It supports [nine scoped dimensions](SCORING.md) with Python 3.12 and Node.js 20+.
-The published 0.8.0 distribution retains adapter 0.15.0 and its two possible scores.
+The earlier 0.8.0 distribution retains adapter 0.15.0 and its two possible scores.
 
 ## Packaged evidence workflow
 
-From the repository root, build the package with the Rust WASI target installed, then run the local CLI.
+From a Python project root, run the published commands with fresh output paths.
+
+```sh
+npx --yes --package=codetestament@0.9.11 codetestament-python --project ./pyproject.toml --scorecard-output evidence.json
+npx --yes --package=codetestament@0.9.11 codetestament-evidence --input evidence.json --inspect-output inspection.json
+```
+
+To build from source, start in the CodeTestament repository root. Build the package with the Rust WASI target installed, then run the local CLI.
 
 ```sh
 npm ci --prefix analyzers/javascript-typescript
